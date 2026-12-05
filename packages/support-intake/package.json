@@ -18,16 +18,16 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^4.0.122",
+    "@ai-sdk/openai": "^4.0.125",
     "@settler/types": "workspace:*",
-    "ai": "^7.0.179",
+    "ai": "^7.0.184",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@vitest/coverage-v8": "^5.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "typescript": "^6.0.3",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.1"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   },
   "license": "PROPRIETARY",
   "private": true
