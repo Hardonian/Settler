@@ -42,8 +42,8 @@
     "winston": "^3.19.0"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
-    "@types/node": "^26.6.11",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.6",
     "@types/node-cron": "^3.0.11",
     "@types/uuid": "^9.0.8",
     "@typescript-eslint/eslint-plugin": "^8.74.0",
