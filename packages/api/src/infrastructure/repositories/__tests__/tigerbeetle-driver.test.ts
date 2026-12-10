@@ -49,7 +49,7 @@ describe("TigerBeetleClusterDriver", () => {
       expect(client).toBe(mockClient);
       expect(createClient).toHaveBeenCalledWith({
         cluster_id: 42n,
-        replica_addresses: ["127.0.0.1:3001", "127.0.0.1:3002"],
+        replica_addresses: "127.0.0.1:3001,127.0.0.1:3002",
       });
       expect(driver.isConnected()).toBe(true);
 

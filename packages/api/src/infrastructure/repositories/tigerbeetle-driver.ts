@@ -165,7 +165,7 @@ export class TigerBeetleClusterDriver {
     try {
       this.client = await createClient({
         cluster_id: BigInt(this.clusterId),
-        replica_addresses: this.addresses,
+        replica_addresses: this.addresses.join(","),
       });
       logger.info("TigerBeetle multi-replica driver connected", {
         clusterId: this.clusterId,

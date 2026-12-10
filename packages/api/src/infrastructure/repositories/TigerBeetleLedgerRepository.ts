@@ -237,7 +237,7 @@ export class TigerBeetleLedgerRepository implements ILedgerRepository {
     try {
       this.client = await createClient({
         cluster_id: BigInt(this.config.clusterId || 0),
-        replica_addresses: this.replicaAddresses,
+        replica_addresses: this.replicaAddresses.join(","),
       });
       this.initialized = true;
       this.initError = null;
