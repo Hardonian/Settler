@@ -23,10 +23,10 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^4.0.125",
+    "@ai-sdk/openai": "^4.0.130",
     "@jobforge/shared": "workspace:*",
-    "@supabase/supabase-js": "^2.119.2",
-    "ai": "^7.0.184",
+    "@supabase/supabase-js": "^2.120.0",
+    "ai": "^7.1.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -35,7 +35,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9.39.4",
     "typescript": "^6.0.3",
-    "vite": "^8.4.0",
+    "vite": "^8.4.1",
     "vitest": "^5.1.2"
   }
 }

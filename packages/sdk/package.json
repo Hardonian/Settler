@@ -55,9 +55,9 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^4.0.125",
+    "@ai-sdk/openai": "^4.0.130",
     "@types/node": "^26.6.11",
-    "ai": "^7.0.184",
+    "ai": "^7.1.1",
     "typescript": "^6.0.3"
   },
   "devDependencies": {
@@ -67,7 +67,7 @@
     "eslint-config-prettier": "^10.1.9",
     "jest": "^30.5.2",
     "ts-jest": "^29.4.14",
-    "vite": "^8.4.0",
+    "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
   "peerDependencies": {
