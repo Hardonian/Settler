@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
 
 env:
-  TIGERBEETLE_VERSION: "0.17.9"
+  TIGERBEETLE_VERSION: "0.18.0"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

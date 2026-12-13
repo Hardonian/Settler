@@ -12,7 +12,7 @@ if (!operation || !rawId || !rawAddresses || !["create", "lookup"].includes(oper
 const id = BigInt(rawId);
 const client = createClient({
   cluster_id: 0n,
-  replica_addresses: rawAddresses.split(","),
+  replica_addresses: rawAddresses,
 });
 
 try {
