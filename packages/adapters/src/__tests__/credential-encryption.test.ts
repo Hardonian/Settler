@@ -64,4 +64,33 @@ describe("credential-encryption", () => {
       message: "Failed to decrypt credentials",
     });
   });
+
+  it("encrypts v2 credentials with 12-byte GCM IV, tenant AAD binding, and rejects cross-tenant decryption", async () => {
+    rpcMock.mockResolvedValue({ data: null, error: { message: "no vault" } });
+    process.env.CREDENTIAL_ENCRYPTION_KEY = "b".repeat(64);
+
+    const encrypted = await encryptCredentials(
+      { access_token: "stripe_live_tok" },
+      "http://localhost",
+      "service",
+      { tenantId: "tenant_adapter_a", keyId: "k2026" }
+    );
+    const parsed = JSON.parse(encrypted);
+    expect(parsed.v).toBe(2);
+    expect(parsed.kid).toBe("k2026");
+    expect(Buffer.from(parsed.iv, "hex").length).toBe(12);
+
+    await expect(
+      decryptCredentials(encrypted, "http://localhost", "service", {
+        tenantId: "tenant_adapter_a",
+      })
+    ).resolves.toEqual({ access_token: "stripe_live_tok" });
+
+    // Cross-tenant decryption MUST fail
+    await expect(
+      decryptCredentials(encrypted, "http://localhost", "service", {
+        tenantId: "tenant_adapter_b",
+      })
+    ).rejects.toMatchObject({ code: "DECRYPTION_FAILED" });
+  });
 });

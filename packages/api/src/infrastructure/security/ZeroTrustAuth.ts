@@ -37,12 +37,40 @@ export class ZeroTrustAuth {
   /** Symmetric HMAC-SHA512 provides 256-bit post-quantum authentication security */
   private static readonly JWT_ALGORITHM: jwt.Algorithm = "HS512";
   private static readonly ALLOWED_VERIFY_ALGORITHMS: jwt.Algorithm[] = ["HS512", "HS384", "HS256"];
+  /** TTL-bounded in-memory revocation registry (jti -> expiresAtEpochSec) */
+  private static readonly revokedJtis: Map<string, number> = new Map();
+  private static externalRevocationChecker: ((jti: string) => boolean) | null = null;
 
-  private static resolveSigningKeyId(): string {
+  static revokeAccessToken(jti: string, expiresAtEpochSec?: number): void {
+    const now = Math.floor(Date.now() / 1000);
+    this.revokedJtis.set(jti, expiresAtEpochSec ?? now + this.ACCESS_TOKEN_TTL);
+    if (this.revokedJtis.size > 1000) {
+      for (const [key, exp] of this.revokedJtis.entries()) {
+        if (exp <= now) this.revokedJtis.delete(key);
+      }
+    }
+  }
+
+  static registerTokenRevocationChecker(checker: ((jti: string) => boolean) | null): void {
+    this.externalRevocationChecker = checker;
+  }
+
+  static isAccessTokenRevoked(jti: string | undefined): boolean {
+    if (!jti) return false;
+    const now = Math.floor(Date.now() / 1000);
+    const exp = this.revokedJtis.get(jti);
+    if (exp !== undefined) {
+      if (exp > now) return true;
+      this.revokedJtis.delete(jti);
+    }
+    return Boolean(this.externalRevocationChecker?.(jti));
+  }
+
+  static resolveSigningKeyId(): string {
     return process.env.JWT_SIGNING_KEY_ID || "v1";
   }
 
-  private static resolveVerificationSecret(token: string, fallbackSecret: string): string {
+  static resolveVerificationSecret(token: string, fallbackSecret: string): string {
     const rawKeyring = process.env.JWT_SIGNING_KEYS_JSON;
     if (!rawKeyring) {
       return fallbackSecret;
@@ -146,8 +174,9 @@ export class ZeroTrustAuth {
         throw new Error("Invalid token type");
       }
 
-      // Check if token is revoked (in production, check Redis/DB)
-      // For now, we'll implement revocation checking separately
+      if (this.isAccessTokenRevoked(decoded.jti)) {
+        throw new Error("Access token has been revoked");
+      }
 
       return decoded;
     } catch (error: any) {

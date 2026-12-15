@@ -16,6 +16,10 @@
     "./pqc": {
       "types": "./dist/pqc.d.ts",
       "default": "./dist/pqc.js"
+    },
+    "./transparency-anchor": {
+      "types": "./dist/transparency-anchor.d.ts",
+      "default": "./dist/transparency-anchor.js"
     }
   },
   "scripts": {

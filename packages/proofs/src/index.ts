@@ -13,7 +13,9 @@
 export * from "./evidence/index.js";
 export * from "./proofpack/index.js";
 export * from "./proofpack/threshold-attestation.js";
+export * from "./proofpack/webauthn-quorum.js";
 export * from "./pqc.js";
+export * from "./transparency-anchor.js";
 export * from "./audit-sampling.js";
 export * from "./compact-smt.js";
 export {
