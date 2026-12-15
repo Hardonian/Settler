@@ -215,7 +215,7 @@ function expandRouterModule(repoRoot, absoluteFile, basePath, visited, overrides
       const nextBase = normalizeRoutePath(basePath, useCall.prefix || "");
       const targetFile =
         useCall.targetId === "options.versionRouter"
-          ? overrides.versionRouter ?? null
+          ? (overrides.versionRouter ?? null)
           : imports.get(useCall.targetId);
 
       if (!targetFile) continue;
@@ -278,7 +278,9 @@ function discoverEdgeFunctions(repoRoot) {
 function discoverRpcAndInternal(repoRoot) {
   const results = [];
   const packageRoot = path.join(repoRoot, "packages");
-  const packageEntries = existsSync(packageRoot) ? readdirSync(packageRoot, { withFileTypes: true }) : [];
+  const packageEntries = existsSync(packageRoot)
+    ? readdirSync(packageRoot, { withFileTypes: true })
+    : [];
   const roots = packageEntries
     .filter((entry) => entry.isDirectory())
     .map((entry) => path.join(packageRoot, entry.name, "src"))
@@ -325,12 +327,20 @@ export function discoverExpressRoutes(repoRoot) {
 
   for (const methodCall of extractExpressMethodCalls(source)) {
     routes.push(
-      buildRouteEntry(repoRoot, normalizeRoutePath("", methodCall.route), indexFile, [methodCall.method], "express-router")
+      buildRouteEntry(
+        repoRoot,
+        normalizeRoutePath("", methodCall.route),
+        indexFile,
+        [methodCall.method],
+        "express-router"
+      )
     );
   }
 
   const protectedMounts = extractLineUseCalls(source, "router");
-  const protectedDefinitions = protectedMounts.filter((call) => shouldExpandExpressTarget(call.targetId));
+  const protectedDefinitions = protectedMounts.filter((call) =>
+    shouldExpandExpressTarget(call.targetId)
+  );
 
   const protectedRouterConfig = new Map([
     ["v1ProtectedRouter", { basePath: "/api/v1", versionRouter: imports.get("v1Router") ?? null }],
@@ -379,17 +389,12 @@ export function discoverExpressRoutes(repoRoot) {
 function dedupe(routes) {
   const byKey = new Map();
   for (const route of routes) {
-    byKey.set(
-      `${route.kind}:${route.route}:${route.file}:${route.methods.join(",")}`,
-      route
-    );
+    byKey.set(`${route.kind}:${route.route}:${route.file}:${route.methods.join(",")}`, route);
   }
 
   return [...byKey.values()].sort(
     (a, b) =>
-      a.route.localeCompare(b.route) ||
-      a.kind.localeCompare(b.kind) ||
-      a.file.localeCompare(b.file)
+      a.route.localeCompare(b.route) || a.kind.localeCompare(b.kind) || a.file.localeCompare(b.file)
   );
 }
 
@@ -402,16 +407,13 @@ export function discoverRouteRegistry(repoRoot = process.cwd()) {
   ]);
 }
 
-export function writeRouteRegistry(repoRoot = process.cwd()) {
+export function writeRouteRegistry(repoRoot = process.cwd(), options = {}) {
   const routes = discoverRouteRegistry(repoRoot);
-  const outputPaths = [
-    path.join(repoRoot, "artifacts", "security", "route-registry.json"),
-    path.join(repoRoot, "security", "route-registry.json"),
-  ];
+  const artifactPath = path.join(repoRoot, "artifacts", "security", "route-registry.json");
+  const trackedPath = path.join(repoRoot, "security", "route-registry.json");
+  const forceWriteTracked = options.writeTracked === true || process.argv.includes("--write");
 
-  for (const outputPath of outputPaths) {
-    mkdirSync(path.dirname(outputPath), { recursive: true });
-  }
+  mkdirSync(path.dirname(artifactPath), { recursive: true });
 
   const payload = {
     generatedAt: new Date().toISOString(),
@@ -419,13 +421,33 @@ export function writeRouteRegistry(repoRoot = process.cwd()) {
     routes,
   };
 
-  for (const outputPath of outputPaths) {
-    writeFileSync(outputPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+  writeFileSync(artifactPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+
+  let shouldWriteTracked = forceWriteTracked || !existsSync(trackedPath);
+  if (!shouldWriteTracked) {
+    try {
+      const existing = JSON.parse(readFileSync(trackedPath, "utf8"));
+      if (
+        existing.totalRoutes !== routes.length ||
+        JSON.stringify(existing.routes) !== JSON.stringify(routes)
+      ) {
+        shouldWriteTracked = true;
+      }
+    } catch {
+      shouldWriteTracked = true;
+    }
+  }
+
+  const writtenPaths = [artifactPath];
+  if (shouldWriteTracked) {
+    mkdirSync(path.dirname(trackedPath), { recursive: true });
+    writeFileSync(trackedPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+    writtenPaths.push(trackedPath);
   }
 
   return {
     totalRoutes: routes.length,
-    outputPaths: outputPaths.map((outputPath) => path.relative(repoRoot, outputPath)),
+    outputPaths: writtenPaths.map((outputPath) => path.relative(repoRoot, outputPath)),
   };
 }
 
@@ -435,7 +457,5 @@ function isMain() {
 
 if (isMain()) {
   const result = writeRouteRegistry(process.cwd());
-  console.log(
-    `Generated ${result.totalRoutes} routes -> ${result.outputPaths.join(", ")}`
-  );
+  console.log(`Generated ${result.totalRoutes} routes -> ${result.outputPaths.join(", ")}`);
 }

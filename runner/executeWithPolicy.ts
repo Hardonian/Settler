@@ -52,7 +52,9 @@ async function appendExecutionLedger(entry: {
   initiator: "worker";
   tool_calls: string[];
 }): Promise<void> {
-  const ledgerDir = path.resolve(process.cwd(), "ledger");
+  const ledgerDir = process.env.SETTLER_LEDGER_DIR
+    ? path.resolve(process.env.SETTLER_LEDGER_DIR)
+    : path.resolve(process.cwd(), "ledger");
   await fs.mkdir(ledgerDir, { recursive: true });
   const files = (await fs.readdir(ledgerDir)).filter((file) => file.endsWith(".json"));
   let previousExecutionHash = "GENESIS";

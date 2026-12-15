@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { executeWithPolicy } from "../../runner/executeWithPolicy";
 import { ENGINE_VERSION, runDeterministicEngine } from "./engine";
@@ -31,24 +32,43 @@ export async function replayRun(
     config: unknown;
   };
 
-  const replayDir = path.join(path.dirname(evidencePath), "replay");
-  const rerun = await executeWithPolicy({
-    tenantId: evidence.tenant_id,
-    actor: { role: "operator", scopes: ["reconcile:run"] },
-    policyId: evidence.policy_id,
-    runId: `${evidence.run_id}-replay`,
-    outputDir: replayDir,
-    replayCalls: 1,
-    inputs: run.inputs,
-    config: run.config,
-    engineVersion: ENGINE_VERSION,
-    engineFn: async ({ inputs, meter }: { inputs: any; meter: any }) =>
-      runDeterministicEngine({ inputs, meter }),
-  });
+  const writeFixtures = process.env.SETTLER_WRITE_FIXTURES === "1";
+  const ephemeralRoot = writeFixtures
+    ? null
+    : await fs.mkdtemp(path.join(os.tmpdir(), "settler-replay-"));
+  const replayDir = ephemeralRoot
+    ? path.join(ephemeralRoot, "replay")
+    : path.join(path.dirname(evidencePath), "replay");
+  const prevLedgerDir = process.env.SETTLER_LEDGER_DIR;
+  if (ephemeralRoot && !prevLedgerDir) {
+    process.env.SETTLER_LEDGER_DIR = path.join(ephemeralRoot, "ledger");
+  }
 
-  return {
-    matches: rerun.evidence.run_fingerprint === evidence.run_fingerprint,
-    expected: evidence.run_fingerprint,
-    actual: rerun.evidence.run_fingerprint,
-  };
+  try {
+    const rerun = await executeWithPolicy({
+      tenantId: evidence.tenant_id,
+      actor: { role: "operator", scopes: ["reconcile:run"] },
+      policyId: evidence.policy_id,
+      runId: `${evidence.run_id}-replay`,
+      outputDir: replayDir,
+      replayCalls: 1,
+      inputs: run.inputs,
+      config: run.config,
+      engineVersion: ENGINE_VERSION,
+      engineFn: async ({ inputs, meter }: { inputs: any; meter: any }) =>
+        runDeterministicEngine({ inputs, meter }),
+    });
+
+    return {
+      matches: rerun.evidence.run_fingerprint === evidence.run_fingerprint,
+      expected: evidence.run_fingerprint,
+      actual: rerun.evidence.run_fingerprint,
+    };
+  } finally {
+    if (ephemeralRoot) {
+      if (prevLedgerDir === undefined) delete process.env.SETTLER_LEDGER_DIR;
+      else process.env.SETTLER_LEDGER_DIR = prevLedgerDir;
+      await fs.rm(ephemeralRoot, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
 }

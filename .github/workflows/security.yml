@@ -4,17 +4,17 @@ on:
   push:
     branches: [main, develop]
     paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.vscode/**'
+      - "**.md"
+      - "docs/**"
+      - ".vscode/**"
   pull_request:
     branches: [main, develop]
     paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.vscode/**'
+      - "**.md"
+      - "docs/**"
+      - ".vscode/**"
   schedule:
-    - cron: "0 6 * * 1"  # weekly Mon 06:00 UTC
+    - cron: "0 6 * * 1" # weekly Mon 06:00 UTC
   workflow_dispatch:
 
 concurrency:
@@ -61,6 +61,9 @@ jobs:
 
       - name: Verify security controls
         run: node scripts/verify-security.mjs
+
+      - name: Verify cryptographic policy & PQC CBOM
+        run: pnpm run verify:crypto-policy
 
       - name: CSP + headers smoke verification
         run: pnpm exec tsx scripts/security-smoke.ts

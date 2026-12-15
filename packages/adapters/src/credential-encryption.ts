@@ -154,7 +154,7 @@ export async function decryptCredentials(
   }
 
   // Option 2: Application-level decryption
-  let parsedV2: {
+  interface CredentialEnvelopeV2 {
     v?: number;
     alg?: string;
     kid?: string;
@@ -163,10 +163,11 @@ export async function decryptCredentials(
     authTag?: string;
     encrypted?: string;
     tenantBound?: boolean;
-  } | null = null;
+  }
+  let parsedV2: CredentialEnvelopeV2 | null = null;
   if (encryptedCredentials.trimStart().startsWith("{")) {
     try {
-      const candidate = JSON.parse(encryptedCredentials) as typeof parsedV2;
+      const candidate = JSON.parse(encryptedCredentials) as CredentialEnvelopeV2;
       if (candidate && candidate.v === 2) {
         parsedV2 = candidate;
       }

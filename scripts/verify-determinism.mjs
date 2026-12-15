@@ -11,7 +11,10 @@ function runDemo() {
 
   return spawnSync(command, args, {
     encoding: "utf8",
-    env: process.env,
+    env: {
+      ...process.env,
+      SETTLER_DEMO_TMP: process.env.SETTLER_WRITE_FIXTURES === "1" ? "0" : "1",
+    },
   });
 }
 
