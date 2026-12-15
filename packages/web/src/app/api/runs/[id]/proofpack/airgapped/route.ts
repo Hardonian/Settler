@@ -52,13 +52,29 @@ export const GET = withSecurity(
         }
       }
 
-      const { tarball, rootHash } = buildAirGappedProofpackTarball({
+      const hasPqcKeys = Boolean(
+        process.env.SETTLER_PQC_SIGNING_KEY_PEM || process.env.SETTLER_SLH_DSA_SIGNING_KEY_PEM
+      );
+      const { tarball, manifest, rootHash } = buildAirGappedProofpackTarball({
         executionId: params.id,
         tenantId: tenantIds[0] || "default",
         timestamp: detail.completedAt || detail.startedAt || new Date().toISOString(),
         inputHash: (detail.config as Record<string, unknown> | undefined)?.["inputHash"] as
           string | undefined,
         evidenceArtifacts: artifacts,
+        ...(hasPqcKeys
+          ? {
+              signingKeys: {
+                keyId: process.env.SETTLER_SIGNING_KEY_ID || "settler-pqc-v1",
+                ed25519PrivateKeyPem: process.env.SETTLER_ED25519_SIGNING_KEY_PEM,
+                ed25519PublicKeyPem: process.env.SETTLER_ED25519_PUBLIC_KEY_PEM,
+                mlDsaPrivateKeyPem: process.env.SETTLER_PQC_SIGNING_KEY_PEM,
+                mlDsaPublicKeyPem: process.env.SETTLER_PQC_PUBLIC_KEY_PEM,
+                slhDsaPrivateKeyPem: process.env.SETTLER_SLH_DSA_SIGNING_KEY_PEM,
+                slhDsaPublicKeyPem: process.env.SETTLER_SLH_DSA_PUBLIC_KEY_PEM,
+              },
+            }
+          : {}),
         metadata: {
           status: detail.status,
           runKind: detail.runKind,
@@ -72,6 +88,7 @@ export const GET = withSecurity(
           "Content-Type": "application/gzip",
           "Content-Disposition": `attachment; filename="proofpack-${params.id}.tar.gz"`,
           "X-Settler-Merkle-Root": rootHash,
+          "X-Settler-Signature-Suite": String(manifest.signature_suite ?? "unsigned"),
         },
       });
     } catch (error) {

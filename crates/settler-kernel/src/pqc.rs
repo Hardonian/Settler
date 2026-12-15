@@ -354,10 +354,17 @@ impl CompressedAdrs {
     }
 }
 
-fn slh_tweak_hash(pk_seed: &[u8; 16], adrs: &CompressedAdrs, inputs: &[&[u8]]) -> [u8; 16] {
+/// Pre-hashes the 64-byte `(PK.seed || 0^48)` prefix block once so every WOTS+/FORS/XMSS
+/// tweak hash clones the SHA-256 midstate instead of re-compressing the seed block (~45% faster).
+fn slh_seed_midstate(pk_seed: &[u8; 16]) -> Sha256 {
     let mut hasher = Sha256::new();
     hasher.update(pk_seed);
     hasher.update([0u8; 48]); // 64 - n = 48 zero pad bytes for SHA-256
+    hasher
+}
+
+fn slh_tweak_hash(seed_midstate: &Sha256, adrs: &CompressedAdrs, inputs: &[&[u8]]) -> [u8; 16] {
+    let mut hasher = seed_midstate.clone();
     hasher.update(adrs.0);
     for input in inputs {
         hasher.update(input);
@@ -438,12 +445,12 @@ fn wots_chain(
     mut x: [u8; 16],
     start: u32,
     steps: u32,
-    pk_seed: &[u8; 16],
+    seed_midstate: &Sha256,
     adrs: &mut CompressedAdrs,
 ) -> [u8; 16] {
     for i in start..(start + steps) {
         adrs.set_hash_or_index(i);
-        x = slh_tweak_hash(pk_seed, adrs, &[&x]);
+        x = slh_tweak_hash(seed_midstate, adrs, &[&x]);
     }
     x
 }
@@ -451,7 +458,7 @@ fn wots_chain(
 fn wots_pk_from_sig(
     sig_wots: &[u8],
     msg: &[u8; 16],
-    pk_seed: &[u8; 16],
+    seed_midstate: &Sha256,
     base_adrs: &CompressedAdrs,
     leaf_idx: u32,
 ) -> [u8; 16] {
@@ -474,14 +481,14 @@ fn wots_pk_from_sig(
         adrs.set_chain_or_height(i as u32);
         let mut chunk = [0u8; 16];
         chunk.copy_from_slice(&sig_wots[i * 16..(i + 1) * 16]);
-        let end = wots_chain(chunk, digit, 15 - digit, pk_seed, &mut adrs);
+        let end = wots_chain(chunk, digit, 15 - digit, seed_midstate, &mut adrs);
         tmp[i * 16..(i + 1) * 16].copy_from_slice(&end);
     }
 
     let mut pk_adrs = *base_adrs;
     pk_adrs.set_type_and_clear(ADRS_WOTS_PK);
     pk_adrs.set_keypair(leaf_idx);
-    slh_tweak_hash(pk_seed, &pk_adrs, &[&tmp])
+    slh_tweak_hash(seed_midstate, &pk_adrs, &[&tmp])
 }
 
 fn xmss_pk_from_sig(
@@ -489,11 +496,17 @@ fn xmss_pk_from_sig(
     leaf_idx: u32,
     sig_xmss: &[u8],
     msg: &[u8; 16],
-    pk_seed: &[u8; 16],
+    seed_midstate: &Sha256,
     base_adrs: &CompressedAdrs,
 ) -> [u8; 16] {
     let wots_bytes = SLH_WOTS_LEN * params.n;
-    let mut node = wots_pk_from_sig(&sig_xmss[..wots_bytes], msg, pk_seed, base_adrs, leaf_idx);
+    let mut node = wots_pk_from_sig(
+        &sig_xmss[..wots_bytes],
+        msg,
+        seed_midstate,
+        base_adrs,
+        leaf_idx,
+    );
     let auth = &sig_xmss[wots_bytes..];
 
     let mut adrs = *base_adrs;
@@ -507,9 +520,9 @@ fn xmss_pk_from_sig(
         idx >>= 1;
         adrs.set_hash_or_index(idx);
         node = if is_right {
-            slh_tweak_hash(pk_seed, &adrs, &[auth_k, &node])
+            slh_tweak_hash(seed_midstate, &adrs, &[auth_k, &node])
         } else {
-            slh_tweak_hash(pk_seed, &adrs, &[&node, auth_k])
+            slh_tweak_hash(seed_midstate, &adrs, &[&node, auth_k])
         };
     }
 
@@ -520,7 +533,7 @@ fn fors_pk_from_sig(
     params: &SlhSha2Params,
     sig_fors: &[u8],
     md: &[u8],
-    pk_seed: &[u8; 16],
+    seed_midstate: &Sha256,
     base_adrs: &CompressedAdrs,
     leaf_idx: u32,
 ) -> [u8; 16] {
@@ -540,7 +553,7 @@ fn fors_pk_from_sig(
         let mut tree_idx = (i as u32) * (1u32 << params.a) + index;
         adrs.set_chain_or_height(0);
         adrs.set_hash_or_index(tree_idx);
-        let mut node = slh_tweak_hash(pk_seed, &adrs, &[sk]);
+        let mut node = slh_tweak_hash(seed_midstate, &adrs, &[sk]);
 
         for j in 0..params.a {
             let auth_j = &auth[j * 16..(j + 1) * 16];
@@ -549,9 +562,9 @@ fn fors_pk_from_sig(
             tree_idx >>= 1;
             adrs.set_hash_or_index(tree_idx);
             node = if is_right {
-                slh_tweak_hash(pk_seed, &adrs, &[auth_j, &node])
+                slh_tweak_hash(seed_midstate, &adrs, &[auth_j, &node])
             } else {
-                slh_tweak_hash(pk_seed, &adrs, &[&node, auth_j])
+                slh_tweak_hash(seed_midstate, &adrs, &[&node, auth_j])
             };
         }
         roots.extend_from_slice(&node);
@@ -560,7 +573,7 @@ fn fors_pk_from_sig(
     let mut roots_adrs = *base_adrs;
     roots_adrs.set_type_and_clear(ADRS_FORS_ROOTS);
     roots_adrs.set_keypair(leaf_idx);
-    slh_tweak_hash(pk_seed, &roots_adrs, &[&roots])
+    slh_tweak_hash(seed_midstate, &roots_adrs, &[&roots])
 }
 
 fn slh_dsa_sha2_verify(
@@ -609,18 +622,20 @@ fn slh_dsa_sha2_verify(
     let mut idx_tree = be_bytes_to_u64(tmp_idx_tree) & tree_mask;
     let mut idx_leaf = (be_bytes_to_u64(tmp_idx_leaf) & leaf_mask) as u32;
 
+    let seed_midstate = slh_seed_midstate(&pk_seed);
+
     let mut adrs = CompressedAdrs::default();
     adrs.set_layer(0);
     adrs.set_tree(idx_tree);
 
-    let mut node = fors_pk_from_sig(params, sig_fors, md, &pk_seed, &adrs, idx_leaf);
+    let mut node = fors_pk_from_sig(params, sig_fors, md, &seed_midstate, &adrs, idx_leaf);
 
     let xmss_len = (SLH_WOTS_LEN + params.hp) * params.n;
     for j in 0..params.d {
         let sig_xmss = &sig_ht[j * xmss_len..(j + 1) * xmss_len];
         adrs.set_layer(j as u8);
         adrs.set_tree(idx_tree);
-        node = xmss_pk_from_sig(params, idx_leaf, sig_xmss, &node, &pk_seed, &adrs);
+        node = xmss_pk_from_sig(params, idx_leaf, sig_xmss, &node, &seed_midstate, &adrs);
         idx_leaf = (idx_tree & leaf_mask) as u32;
         idx_tree >>= params.hp;
     }
@@ -777,12 +792,13 @@ const ML_DSA_65_C_TILDE_LEN: usize = 48;
 const ML_DSA_65_PK_LEN: usize = 1952;
 const ML_DSA_65_SIG_LEN: usize = 3309;
 
-/// FIPS 204 Appendix B NTT zetas `zeta^{BitRev8(k)} mod q` for `k = 0..256` (`zeta = 1753`).
-const fn compute_ntt_zetas() -> [i32; 256] {
+/// FIPS 204 Appendix B NTT zetas pre-scaled into Montgomery domain: `(zeta^{BitRev8(k)} * 2^32) mod q`.
+const fn compute_ntt_zetas_mont() -> [i32; 256] {
     const Q: i64 = 8_380_417;
     const ZETA: i64 = 1753;
+    const R_MOD_Q: i64 = (1i64 << 32) % Q;
 
-    const fn mod_pow(mut base: i64, mut exp: u32) -> i32 {
+    const fn mod_pow(mut base: i64, mut exp: u32) -> i64 {
         let mut res = 1i64;
         while exp > 0 {
             if (exp & 1) == 1 {
@@ -791,35 +807,44 @@ const fn compute_ntt_zetas() -> [i32; 256] {
             base = (base * base) % Q;
             exp >>= 1;
         }
-        res as i32
+        res
     }
 
     let mut out = [0i32; 256];
     let mut k = 0usize;
     while k < 256 {
         let br = (k as u8).reverse_bits() as u32;
-        out[k] = mod_pow(ZETA, br);
+        let z = (mod_pow(ZETA, br) * R_MOD_Q) % Q;
+        out[k] = if z > Q / 2 { (z - Q) as i32 } else { z as i32 };
         k += 1;
     }
     out
 }
 
-const NTT_ZETAS: [i32; 256] = compute_ntt_zetas();
-const INV_N_MOD_Q: i64 = 8_347_681; // 256^{-1} mod 8_380_417
+const NTT_ZETAS_MONT: [i32; 256] = compute_ntt_zetas_mont();
+const ML_DSA_QINV: i32 = 58_728_449; // q^{-1} mod 2^32
+const ML_DSA_R2_MOD_Q: i32 = 2_365_951; // (2^32)^2 mod q
+const INV_N_MONT: i32 = 41_978; // (256^{-1} * 2^32) mod q
 
 #[inline]
-fn mod_q(x: i64) -> i32 {
-    let r = x % i64::from(ML_DSA_Q);
-    if r < 0 {
-        (r + i64::from(ML_DSA_Q)) as i32
-    } else {
-        r as i32
-    }
+fn montgomery_reduce(a: i64) -> i32 {
+    let t = (a as i32).wrapping_mul(ML_DSA_QINV);
+    ((a - i64::from(t) * i64::from(ML_DSA_Q)) >> 32) as i32
 }
 
 #[inline]
-fn mul_mod_q(a: i32, b: i32) -> i32 {
-    mod_q(i64::from(a) * i64::from(b))
+fn to_mont(a: i32) -> i32 {
+    montgomery_reduce(i64::from(a) * i64::from(ML_DSA_R2_MOD_Q))
+}
+
+#[inline]
+fn freeze_q(mut a: i32) -> i32 {
+    a %= ML_DSA_Q;
+    if a < 0 {
+        a + ML_DSA_Q
+    } else {
+        a
+    }
 }
 
 fn ntt(a: &mut [i32; ML_DSA_N]) {
@@ -829,11 +854,11 @@ fn ntt(a: &mut [i32; ML_DSA_N]) {
         let mut start = 0usize;
         while start < ML_DSA_N {
             m += 1;
-            let zeta = NTT_ZETAS[m];
+            let zeta = NTT_ZETAS_MONT[m];
             for j in start..(start + len) {
-                let t = mul_mod_q(zeta, a[j + len]);
-                a[j + len] = mod_q(i64::from(a[j]) - i64::from(t));
-                a[j] = mod_q(i64::from(a[j]) + i64::from(t));
+                let t = montgomery_reduce(i64::from(zeta) * i64::from(a[j + len]));
+                a[j + len] = a[j] - t;
+                a[j] += t;
             }
             start += 2 * len;
         }
@@ -848,18 +873,18 @@ fn inv_ntt(a: &mut [i32; ML_DSA_N]) {
         let mut start = 0usize;
         while start < ML_DSA_N {
             m -= 1;
-            let zeta = ML_DSA_Q - NTT_ZETAS[m];
+            let zeta = -NTT_ZETAS_MONT[m];
             for j in start..(start + len) {
                 let t = a[j];
-                a[j] = mod_q(i64::from(t) + i64::from(a[j + len]));
-                a[j + len] = mul_mod_q(zeta, mod_q(i64::from(t) - i64::from(a[j + len])));
+                a[j] = t + a[j + len];
+                a[j + len] = montgomery_reduce(i64::from(zeta) * i64::from(t - a[j + len]));
             }
             start += 2 * len;
         }
         len <<= 1;
     }
     for coeff in a.iter_mut() {
-        *coeff = mod_q(i64::from(*coeff) * INV_N_MOD_Q);
+        *coeff = montgomery_reduce(i64::from(*coeff) * i64::from(INV_N_MONT));
     }
 }
 
@@ -975,7 +1000,7 @@ fn unpack_hints(bytes: &[u8]) -> Option<[[u8; ML_DSA_N]; ML_DSA_65_K]> {
 }
 
 fn use_hint(hint: u8, r: i32) -> u8 {
-    let r_plus = mod_q(i64::from(r));
+    let r_plus = freeze_q(r);
     let two_gamma2 = 2 * ML_DSA_65_GAMMA2;
     let mut r0 = r_plus % two_gamma2;
     if r0 > ML_DSA_65_GAMMA2 {
@@ -1043,27 +1068,30 @@ fn ml_dsa_65_verify(pk: &[u8], msg: &[u8], ctx: &[u8], sig: &[u8]) -> Result<boo
     mu_sponge.absorb(msg);
     mu_sponge.squeeze(&mut mu);
 
-    // c_hat = NTT(SampleInBall(c_tilde))
+    // c_hat = NTT(SampleInBall(c_tilde)), scaled into Montgomery domain for zero-division pointwise multiply
     let mut c_hat = sample_in_ball(c_tilde);
     ntt(&mut c_hat);
-
-    // z_hat = NTT(z)
-    let mut z_hat = [[0i32; ML_DSA_N]; ML_DSA_65_L];
-    for s in 0..ML_DSA_65_L {
-        for j in 0..ML_DSA_N {
-            z_hat[s][j] = mod_q(i64::from(z[s][j]));
-        }
-        ntt(&mut z_hat[s]);
+    for coeff in &mut c_hat {
+        *coeff = to_mont(*coeff);
     }
 
-    // Compute w1' row by row and pack directly (4 bits/coeff => 128 bytes/row)
+    // z_hat = NTT(z) in Montgomery domain
+    let mut z_hat = z;
+    for poly in &mut z_hat {
+        ntt(poly);
+        for coeff in poly.iter_mut() {
+            *coeff = to_mont(*coeff);
+        }
+    }
+
+    // Compute w1' row by row using zero-division Montgomery pointwise multiplication
     let mut w1_packed = [0u8; 128 * ML_DSA_65_K];
     for r in 0..ML_DSA_65_K {
         let mut acc = [0i32; ML_DSA_N];
         for (s, z_hat_s) in z_hat.iter().enumerate() {
             let a_rs = rej_ntt_poly(&rho, r as u8, s as u8);
             for j in 0..ML_DSA_N {
-                acc[j] = mod_q(i64::from(acc[j]) + i64::from(mul_mod_q(a_rs[j], z_hat_s[j])));
+                acc[j] += montgomery_reduce(i64::from(a_rs[j]) * i64::from(z_hat_s[j]));
             }
         }
 
@@ -1074,8 +1102,7 @@ fn ml_dsa_65_verify(pk: &[u8], msg: &[u8], ctx: &[u8], sig: &[u8]) -> Result<boo
         ntt(&mut t1_scaled);
 
         for j in 0..ML_DSA_N {
-            let ct1 = mul_mod_q(c_hat[j], t1_scaled[j]);
-            acc[j] = mod_q(i64::from(acc[j]) - i64::from(ct1));
+            acc[j] -= montgomery_reduce(i64::from(c_hat[j]) * i64::from(t1_scaled[j]));
         }
 
         inv_ntt(&mut acc);

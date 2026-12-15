@@ -14,6 +14,16 @@ export interface AirGappedTarballEntry {
   content: string | Buffer;
 }
 
+export interface AirGappedSigningKeys {
+  keyId: string;
+  ed25519PrivateKeyPem?: string;
+  ed25519PublicKeyPem?: string;
+  mlDsaPrivateKeyPem?: string;
+  mlDsaPublicKeyPem?: string;
+  slhDsaPrivateKeyPem?: string;
+  slhDsaPublicKeyPem?: string;
+}
+
 export interface AirGappedProofpackInput {
   executionId: string;
   tenantId?: string;
@@ -23,6 +33,7 @@ export interface AirGappedProofpackInput {
   inputHash?: string;
   policyHash?: string;
   signature?: string;
+  signingKeys?: AirGappedSigningKeys;
   evidenceArtifacts?: Array<{
     id: string;
     artifactType: string;
@@ -303,8 +314,90 @@ export function buildAirGappedProofpackTarball(input: AirGappedProofpackInput): 
       .update(JSON.stringify(input.metadata || {}))
       .digest("hex");
 
-  const manifest = {
-    schema_version: "2026-03-13",
+  function domainPayload(domain: string, msg: string, signedAtIso: string): Buffer {
+    return Buffer.concat([
+      Buffer.from(`settler:sig:v1:${domain}\0`, "utf8"),
+      Buffer.from(`${msg}:${signedAtIso}`, "utf8"),
+    ]);
+  }
+
+  const sk = input.signingKeys;
+  let pqcAttestation: Record<string, unknown> | undefined;
+  let archiveSeal: Record<string, unknown> | undefined;
+  let signatureSuite = input.signature ? "external" : "unsigned";
+
+  if (
+    sk?.ed25519PrivateKeyPem &&
+    sk?.ed25519PublicKeyPem &&
+    sk?.mlDsaPrivateKeyPem &&
+    sk?.mlDsaPublicKeyPem
+  ) {
+    const classicalSignatureHex = crypto
+      .sign(
+        null,
+        domainPayload("airgapped-proofpack:classical", rootHash, timestamp),
+        sk.ed25519PrivateKeyPem
+      )
+      .toString("hex");
+    const postQuantumSignatureHex = crypto
+      .sign(
+        null,
+        domainPayload("airgapped-proofpack:pqc", rootHash, timestamp),
+        sk.mlDsaPrivateKeyPem
+      )
+      .toString("hex");
+    pqcAttestation = {
+      envelope: {
+        version: "pqc-sig/v1",
+        algorithm: "hybrid-ed25519-ml-dsa-65",
+        keyId: sk.keyId,
+        domain: "airgapped-proofpack",
+        signedAtIso: timestamp,
+        classicalSignatureHex,
+        postQuantumSignatureHex,
+      },
+      classical_public_key_pem: sk.ed25519PublicKeyPem,
+      post_quantum_public_key_pem: sk.mlDsaPublicKeyPem,
+    };
+    signatureSuite = "hybrid-ed25519-ml-dsa-65";
+  } else if (sk?.mlDsaPrivateKeyPem && sk?.mlDsaPublicKeyPem) {
+    const signatureHex = crypto
+      .sign(null, domainPayload("airgapped-proofpack", rootHash, timestamp), sk.mlDsaPrivateKeyPem)
+      .toString("hex");
+    pqcAttestation = {
+      envelope: {
+        version: "pqc-sig/v1",
+        algorithm: "ml-dsa-65",
+        keyId: sk.keyId,
+        domain: "airgapped-proofpack",
+        signedAtIso: timestamp,
+        signatureHex,
+      },
+      public_key_pem: sk.mlDsaPublicKeyPem,
+    };
+    signatureSuite = "ml-dsa-65";
+  }
+
+  if (sk?.slhDsaPrivateKeyPem && sk?.slhDsaPublicKeyPem) {
+    const signatureHex = crypto
+      .sign(null, domainPayload("archive-seal", rootHash, timestamp), sk.slhDsaPrivateKeyPem)
+      .toString("hex");
+    archiveSeal = {
+      envelope: {
+        version: "pqc-sig/v1",
+        algorithm: "slh-dsa-sha2-128s",
+        keyId: sk.keyId,
+        domain: "archive-seal",
+        signedAtIso: timestamp,
+        signatureHex,
+      },
+      public_key_pem: sk.slhDsaPublicKeyPem,
+    };
+    if (signatureSuite === "unsigned") signatureSuite = "slh-dsa-sha2-128s";
+  }
+
+  const manifest: Record<string, unknown> = {
+    schema_version: pqcAttestation || archiveSeal ? "2026-12-14-pqc" : "2026-03-13",
     execution_id: input.executionId,
     tenant_id: input.tenantId || "default",
     timestamp,
@@ -312,8 +405,10 @@ export function buildAirGappedProofpackTarball(input: AirGappedProofpackInput): 
     workflow_hash: workflowHash,
     input_hash: inputHash,
     policy_hash: input.policyHash || "pt_system_immutable_policy_v1",
-    signature_suite: input.signature ? "external" : "unsigned",
+    signature_suite: signatureSuite,
     ...(input.signature ? { signature: input.signature } : {}),
+    ...(pqcAttestation ? { pqc_attestation: pqcAttestation } : {}),
+    ...(archiveSeal ? { archive_seal: archiveSeal } : {}),
     replay_equivalence: true,
     deterministic_score: 1.0,
     metadata: input.metadata || {},

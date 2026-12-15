@@ -255,7 +255,7 @@ export function buildAirGappedProofpackTarball(pack: Proofpack): {
 
   const emptyTerminalHash = crypto
     .createHash("sha256")
-    .update(Buffer.from("settler:smt:empty:node:v1"))
+    .update(Buffer.from([0x00]))
     .digest("hex");
 
   const proofs = {
@@ -265,6 +265,7 @@ export function buildAirGappedProofpackTarball(pack: Proofpack): {
     non_inclusion_proofs: [
       {
         key: "uncommitted:discrepancy:sentinel",
+        scheme: "rfc6962-smt",
         terminal_empty_hash: emptyTerminalHash,
         verified_non_inclusion: true,
       },
