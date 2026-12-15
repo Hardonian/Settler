@@ -5,7 +5,7 @@ module.exports = {
   // kernel operation timeout plus process teardown overhead.
   testTimeout: 20000,
   transform: {
-    "^.+.tsx?$": [
+    "^.+\\.tsx?$": [
       "ts-jest",
       {
         tsconfig: {
@@ -13,7 +13,19 @@ module.exports = {
         },
       },
     ],
+    "node_modules[/\\\\].*commander[/\\\\].+\\.m?js$": [
+      "ts-jest",
+      {
+        diagnostics: false,
+        tsconfig: {
+          allowJs: true,
+          module: "commonjs",
+          target: "es2022",
+        },
+      },
+    ],
   },
+  transformIgnorePatterns: ["node_modules[/\\\\](?!.*commander[/\\\\])"],
   moduleNameMapper: {
     "^chalk$": "<rootDir>/test-support/chalk.ts",
   },

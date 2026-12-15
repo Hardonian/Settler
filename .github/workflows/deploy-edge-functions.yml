@@ -43,21 +43,6 @@ jobs:
             echo "Setting UPSTASH_REDIS_REST_TOKEN..."
             supabase secrets set UPSTASH_REDIS_REST_TOKEN="${{ secrets.UPSTASH_REDIS_REST_TOKEN }}" --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} || true
           fi
-
-          if [ -n "${{ secrets.IP_RPM }}" ]; then
-            echo "Setting IP_RPM..."
-            supabase secrets set IP_RPM="${{ secrets.IP_RPM }}" --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} || true
-          fi
-
-          if [ -n "${{ secrets.USER_RPM }}" ]; then
-            echo "Setting USER_RPM..."
-            supabase secrets set USER_RPM="${{ secrets.USER_RPM }}" --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} || true
-          fi
-
-          if [ -n "${{ secrets.CACHE_MAX_AGE }}" ]; then
-            echo "Setting CACHE_MAX_AGE..."
-            supabase secrets set CACHE_MAX_AGE="${{ secrets.CACHE_MAX_AGE }}" --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} || true
-          fi
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
