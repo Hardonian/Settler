@@ -32,10 +32,15 @@ export const PREMIUM_PACKS: readonly PremiumPack[] = [
   },
   {
     code: "evidence_audit",
-    name: "Evidence & audit",
+    name: "Evidence & Quantum-Safe Audit",
     summary:
-      "Proof explorer, audit trail, and export-oriented surfaces for replayable, reviewable artifacts.",
-    consoleRoutes: ["/console/proof-explorer", "/console/audit-trail", "/console/audits"],
+      "Proof explorer, audit trail, hybrid Ed25519 + ML-DSA-65 / SLH-DSA proofpack sealing, cross-rail settlement graph API, and offline WASM verification.",
+    consoleRoutes: [
+      "/console/proof-explorer",
+      "/console/audit-trail",
+      "/console/audits",
+      "/verify",
+    ],
     suggestedBasePlan: "pro",
   },
   {

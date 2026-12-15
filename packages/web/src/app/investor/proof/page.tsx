@@ -195,6 +195,17 @@ async function InvestorProofContent() {
               Requires contract versioning and migration systems.
             </p>
           </div>
+          <div>
+            <h3 className="font-semibold mb-2">
+              5. Post-Quantum Cryptographic Evidence &amp; Pure-Rust WASM Verification
+            </h3>
+            <p className="text-sm text-muted-foreground">
+              Proofpacks support crypto-agile SHA-384/SHA-512 commitments, hybrid Ed25519 +
+              ML-DSA-65 (FIPS 204) envelopes, SLH-DSA-SHA2-128s/128f (FIPS 205) archive seals,
+              ML-KEM-768/1024 (FIPS 203) DEK wrapping, FIDO2/WebAuthn hardware quorum checks, and
+              offline verification via a zero-external-dependency Rust/WASM kernel.
+            </p>
+          </div>
         </CardContent>
       </Card>
 
@@ -290,6 +301,8 @@ async function InvestorProofContent() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap gap-2">
+            <Badge>NIST FIPS 203/204/205 PQC Suite</Badge>
+            <Badge>Cross-Rail Settlement Graph API</Badge>
             <Badge>SOC 2 program — incomplete</Badge>
             <Badge>Regulatory scope — deployment review</Badge>
             <Badge>Tenant isolation checks</Badge>

@@ -58,7 +58,8 @@ export const COMMERCIAL_OFFERS: CommercialOffer[] = [
       "Engagement-scoped operator assistance for runs, exceptions, and evidence-package preparation.",
     ctaLabel: "See what's included",
     ctaHref: "/managed",
-    evidencePosture: "Shared operator proofpacks, escalation ledger, and monthly close evidence",
+    evidencePosture:
+      "Shared operator proofpacks (hybrid ML-DSA-65/SLH-DSA ready), cross-rail recovery API, and monthly close evidence",
     deployment: "Hosted with human-in-the-loop",
     supportModel: "Named support scope by agreement",
     planCode: "scale",
@@ -71,7 +72,8 @@ export const COMMERCIAL_OFFERS: CommercialOffer[] = [
       "Architecture-scoped deployment, retention, identity, and evidence controls for enterprise evaluation.",
     ctaLabel: "Contact Enterprise",
     ctaHref: "/contact",
-    evidencePosture: "Export and retention controls reviewed during diligence",
+    evidencePosture:
+      "NIST FIPS 203/204/205 post-quantum proofpacks, ML-KEM-768 KMS envelopes, FIDO2 quorum & retention controls",
     deployment: "Dedicated options subject to architecture review",
     supportModel: "Contract-defined support and security review",
     planCode: "enterprise",

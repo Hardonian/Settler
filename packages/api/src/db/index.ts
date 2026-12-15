@@ -6,7 +6,11 @@ import { config } from "../config";
 import { logError } from "../utils/logger";
 import { TenantContext } from "../infrastructure/tenancy/TenantContext";
 
-// Database connection pool with proper configuration
+const isServerlessRuntime = Boolean(
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.FUNCTIONS_WORKER_RUNTIME
+);
+
+// Database connection pool with serverless-safe scale-to-zero defaults
 export const pool = new Pool({
   ...(config.database.url
     ? { connectionString: config.database.url }
@@ -17,9 +21,10 @@ export const pool = new Pool({
         user: config.database.user,
         password: config.database.password,
       }),
-  max: config.database.poolMax,
-  min: config.database.poolMin,
-  idleTimeoutMillis: 30000,
+  max: isServerlessRuntime ? Math.min(config.database.poolMax, 5) : config.database.poolMax,
+  min: isServerlessRuntime || config.nodeEnv === "test" ? 0 : config.database.poolMin,
+  idleTimeoutMillis: isServerlessRuntime ? 10_000 : 30_000,
+  allowExitOnIdle: isServerlessRuntime || config.nodeEnv === "test",
   connectionTimeoutMillis: config.database.connectionTimeout,
   statement_timeout: config.database.statementTimeout,
   query_timeout: config.database.statementTimeout,
@@ -30,9 +35,15 @@ export const pool = new Pool({
     : false,
 });
 
+// Never terminate the process on transient idle pool errors (e.g. PgBouncer recycle
+// or serverless scale-to-zero disconnects). pg.Pool automatically evicts the dead client
+// and opens a fresh connection on the next checkout.
 pool.on("error", (err) => {
-  logError("Unexpected error on idle client", err);
-  process.exit(-1);
+  logError("Unexpected error on idle database client (evicted by pool)", err, {
+    totalCount: pool.totalCount,
+    idleCount: pool.idleCount,
+    waitingCount: pool.waitingCount,
+  });
 });
 
 // Helper function to execute queries

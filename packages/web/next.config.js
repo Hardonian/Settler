@@ -8,6 +8,8 @@ const path = require("path");
 const nextConfig = {
   pageExtensions: ["ts", "tsx", "js", "jsx"],
   reactStrictMode: true,
+  poweredByHeader: false,
+  productionBrowserSourceMaps: false,
   // Ensure Next.js uses the repo root for output tracing when multiple lockfiles exist.
   outputFileTracingRoot: path.resolve(__dirname, "..", ".."),
   // Next creates this transient file while compiling and removes it once the
@@ -239,6 +241,7 @@ const nextConfig = {
   // Image Optimization
   images: {
     formats: ["image/webp", "image/avif"],
+    minimumCacheTTL: 86400,
     deviceSizes: [640, 750, 828, 1080, 1200, 1920, 2048, 3840],
     imageSizes: [16, 32, 48, 64, 96, 128, 256, 384],
     remotePatterns: [
@@ -269,9 +272,29 @@ const nextConfig = {
           },
         ],
       },
-      // Aggressive Edge caching for marketing/public funnel pages (Zero compute cost)
+      // Cache WebAssembly cryptographic verifier assets aggressively at the edge
       {
-        source: "/(home|pricing|product|about|security-and-audit)",
+        source: "/wasm/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, stale-while-revalidate=604800",
+          },
+        ],
+      },
+      // Aggressive Edge caching for public marketing, proof & verification pages (zero compute cost)
+      {
+        source:
+          "/(home|pricing|product|about|security-and-audit|verify|managed|open-source|changelog)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, s-maxage=3600, stale-while-revalidate=86400",
+          },
+        ],
+      },
+      {
+        source: "/investor/proof",
         headers: [
           {
             key: "Cache-Control",

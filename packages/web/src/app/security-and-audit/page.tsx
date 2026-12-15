@@ -45,13 +45,13 @@ const securityPillars = [
   },
   {
     icon: ShieldCheck,
-    title: "Cryptographic Evidence",
+    title: "Post-Quantum Cryptographic Evidence",
     description:
-      "Configured runs can produce SHA-256 and Merkle evidence artifacts that support later integrity checks.",
+      "Configured runs produce crypto-agile SHA-256/SHA-384/SHA-512 Merkle proofpacks with optional NIST FIPS 204/205 post-quantum hybrid signatures and offline verification.",
     items: [
-      "SHA-256 evidence hashing",
-      "Hash-linked run artifacts",
-      "Independent verification tooling",
+      "Hybrid Ed25519 + ML-DSA-65 (FIPS 204) & SLH-DSA-SHA2-128s (FIPS 205) sealing",
+      "ML-KEM-768/1024 (FIPS 203) KEM-DEM envelope encryption & AES-256-GCM tenant AAD",
+      "Pure-Rust WASM verifier, FIDO2/WebAuthn quorum checks & RFC 6962 epoch anchoring",
     ],
   },
   {
@@ -188,6 +188,67 @@ export default function SecurityAndAuditPage() {
 
       <Section className="bg-muted/10">
         <VisualGrid />
+      </Section>
+
+      {/* Post-Quantum Cryptographic Posture */}
+      <Section
+        className="py-16 border-t border-border/50 bg-muted/20"
+        containerClassName="max-w-6xl"
+        aria-labelledby="pqc-heading"
+      >
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+          <div className="max-w-3xl">
+            <p className="text-xs font-semibold uppercase tracking-widest text-primary mb-2">
+              NIST FIPS 203 · 204 · 205 Implemented
+            </p>
+            <h2 id="pqc-heading" className="text-2xl font-bold text-foreground tracking-tight mb-3">
+              Post-Quantum Cryptography &amp; Harvest-Now-Decrypt-Later Defense
+            </h2>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Financial audit trails carry multi-year statutory retention obligations. Settler
+              implements NIST-standardized post-quantum primitives natively in Node.js 24 / OpenSSL
+              3.5 and in a zero-external-dependency Rust verification kernel—keeping evidence
+              verifiable without trusting external signing clouds.
+            </p>
+          </div>
+          <Button asChild variant="default">
+            <UiLink href="/verify" className="flex items-center gap-2 shrink-0">
+              Open Offline Verifier
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </UiLink>
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="rounded-xl border border-border bg-card p-5 space-y-2">
+            <h3 className="text-sm font-semibold text-foreground">Hybrid Proofpack Signatures</h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Strict AND-composed Ed25519 + ML-DSA-65 (FIPS 204) envelopes plus long-horizon
+              stateless hash-based SLH-DSA-SHA2-128s/128f (FIPS 205) archive seals.
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-5 space-y-2">
+            <h3 className="text-sm font-semibold text-foreground">ML-KEM Envelope Encryption</h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Versioned AES-256-GCM (12-byte IV, per-record HKDF-SHA384 subkeys, tenant AAD) and v3
+              ML-KEM-768/1024 (FIPS 203) DEK wrapping with KMS key-rotation orchestration.
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-5 space-y-2">
+            <h3 className="text-sm font-semibold text-foreground">Pure-Rust WASM Verifier</h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              In-browser and air-gapped CLI verification of ML-DSA-65, SLH-DSA-SHA2-128s/128f, and
+              v2 SHA-384/SHA-512 manifests cross-tested bit-for-bit against OpenSSL 3.5 vectors.
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-5 space-y-2">
+            <h3 className="text-sm font-semibold text-foreground">CBOM Gate &amp; PQ-TLS Probe</h3>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              CI cryptographic-policy gate blocks legacy unauthenticated ciphers across the
+              monorepo, paired with TLS 1.3 X25519MLKEM768 endpoint probing and HMAC-SHA384 keys.
+            </p>
+          </div>
+        </div>
       </Section>
 
       {/* Compliance Readiness */}

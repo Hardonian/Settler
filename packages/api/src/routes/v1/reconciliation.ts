@@ -20,14 +20,25 @@ import {
   ReviewState,
 } from "./reconciliation-trust-contract";
 import { prisma } from "../../infrastructure/db/prisma";
+import { z } from "zod";
 import {
+  analyzeCrossRailSettlementGraph,
   decodeMergedRunsCursor,
   encodeMergedRunsCursor,
   fetchMergedReconciliationRunsPage,
   MergedRunsCursorError,
   resolveReconciliationRunForTenant,
   serializeV1ReconciliationRunDetail,
+  type CrossRailProcessorEvent,
+  type PlaidBankSettlementSweep,
 } from "@settler/reconciliation-core";
+import {
+  canonicalSha384,
+  signArchiveSeal,
+  signDetachedEnvelope,
+  signHybrid,
+  type DetachedSignatureEnvelope,
+} from "@settler/proofs";
 
 const router: Router = Router();
 
@@ -796,6 +807,250 @@ router.patch(
       return res.status(500).json({
         error: "Internal Server Error",
         message: "Failed to update match",
+        traceId: req.traceId,
+      });
+    }
+  }
+);
+
+const minorUnitsSchema = z
+  .union([z.number().int(), z.string().regex(/^-?\d+$/)])
+  .transform((val) => BigInt(val));
+
+const settlementRailEnum = z.enum(["stripe", "paypal", "adyen", "braintree", "checkout", "custom"]);
+
+const crossRailEventKindEnum = z.enum([
+  "CAPTURE",
+  "REFUND",
+  "CHARGEBACK",
+  "CHARGEBACK_REVERSAL",
+  "RESERVE_HOLD",
+  "RESERVE_RELEASE",
+]);
+
+const crossRailAnalysisBodySchema = z.object({
+  currency: z
+    .string()
+    .trim()
+    .length(3)
+    .transform((v) => v.toUpperCase())
+    .default("USD"),
+  processorEvents: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(128),
+        tenantId: z.string().min(1).max(128).optional(),
+        rail: settlementRailEnum,
+        payoutBatchId: z.string().min(1).max(128),
+        orderId: z.string().min(1).max(128),
+        customerId: z.string().max(128).optional(),
+        arn: z.string().max(64).optional(),
+        kind: crossRailEventKindEnum,
+        grossAmountCents: minorUnitsSchema,
+        contractualFeeCents: minorUnitsSchema,
+        actualFeeCents: minorUnitsSchema,
+        fxSpreadLossCents: minorUnitsSchema.optional(),
+        currency: z
+          .string()
+          .trim()
+          .length(3)
+          .transform((v) => v.toUpperCase())
+          .optional(),
+        occurredAt: z.string().min(1).max(64),
+      })
+    )
+    .min(1)
+    .max(10_000),
+  bankSweeps: z
+    .array(
+      z.object({
+        plaidTransactionId: z.string().min(1).max(128),
+        tenantId: z.string().min(1).max(128).optional(),
+        rail: settlementRailEnum,
+        payoutBatchId: z.string().min(1).max(128),
+        achTraceNumber: z.string().max(128).optional(),
+        bankDescriptor: z.string().min(1).max(256),
+        depositedAmountCents: minorUnitsSchema,
+        currency: z
+          .string()
+          .trim()
+          .length(3)
+          .transform((v) => v.toUpperCase())
+          .optional(),
+        settledAt: z.string().min(1).max(64),
+      })
+    )
+    .max(2_000)
+    .default([]),
+});
+
+/**
+ * POST /api/v1/reconciliation/cross-rail
+ *
+ * Deterministic cross-rail settlement graph & multi-processor arbitrage engine:
+ * - Cross-rail double-refund + chargeback arbitrage detection
+ * - Plaid netted bank sweep & rolling reserve waterfall decomposition (BigInt minor units)
+ * - Neutral multi-rail effective all-in take-rate benchmarking
+ * - RFC 6962 Merkle attestation + optional NIST FIPS 204/205 PQC hybrid sealing
+ */
+router.post(
+  "/cross-rail",
+  requirePermission(Permission.REPORTS_READ),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const tenantId = req.tenantId;
+      if (!tenantId) {
+        return res.status(401).json({
+          error: "Unauthorized",
+          message: "Tenant context required",
+          traceId: req.traceId,
+        });
+      }
+
+      const parsed = crossRailAnalysisBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: "Validation Error",
+          message: "Invalid cross-rail settlement graph payload",
+          issues: parsed.error.issues.slice(0, 10),
+          traceId: req.traceId,
+        });
+      }
+
+      const { currency, processorEvents, bankSweeps } = parsed.data;
+
+      // Enforce strict tenant isolation: reject any payload referencing another tenant.
+      for (const evt of processorEvents) {
+        if (evt.tenantId && evt.tenantId !== tenantId) {
+          return res.status(403).json({
+            error: "Forbidden",
+            message: "Tenant mismatch",
+            traceId: req.traceId,
+          });
+        }
+      }
+      for (const sweep of bankSweeps) {
+        if (sweep.tenantId && sweep.tenantId !== tenantId) {
+          return res.status(403).json({
+            error: "Forbidden",
+            message: "Tenant mismatch",
+            traceId: req.traceId,
+          });
+        }
+      }
+
+      const scopedEvents: CrossRailProcessorEvent[] = processorEvents.map((evt) => ({
+        ...evt,
+        tenantId,
+        currency: evt.currency ?? currency,
+      }));
+
+      const scopedSweeps: PlaidBankSettlementSweep[] = bankSweeps.map((sweep) => ({
+        ...sweep,
+        tenantId,
+        currency: sweep.currency ?? currency,
+      }));
+
+      const report = analyzeCrossRailSettlementGraph({
+        tenantId,
+        currency,
+        processorEvents: scopedEvents,
+        plaidSweeps: scopedSweeps,
+      });
+
+      const serializedReport = {
+        schema: "settler.cross-rail-settlement-graph/1.0.0" as const,
+        tenantId: report.tenantId,
+        currency: report.currency,
+        recommendedPrimaryRail: report.recommendedPrimaryRail,
+        merkleRootSha256: report.merkleRootSha256,
+        summary: {
+          totalGrossCapturesCents: report.summary.totalGrossCapturesCents.toString(),
+          totalBankDepositedCents: report.summary.totalBankDepositedCents.toString(),
+          totalRecoverableLeakageCents: report.summary.totalRecoverableLeakageCents.toString(),
+          totalArbitrageExposureCents: report.summary.totalArbitrageExposureCents.toString(),
+          netRollingReserveBalanceCents: report.summary.netRollingReserveBalanceCents.toString(),
+        },
+        waterfalls: report.waterfalls.map((w) => ({
+          ...w,
+          grossCapturesCents: w.grossCapturesCents.toString(),
+          contractualFeesCents: w.contractualFeesCents.toString(),
+          feeSlippageCents: w.feeSlippageCents.toString(),
+          fxSpreadLossCents: w.fxSpreadLossCents.toString(),
+          refundsCents: w.refundsCents.toString(),
+          chargebacksCents: w.chargebacksCents.toString(),
+          reserveWithheldCents: w.reserveWithheldCents.toString(),
+          reserveReleasedCents: w.reserveReleasedCents.toString(),
+          expectedBankDepositCents: w.expectedBankDepositCents.toString(),
+          actualBankDepositCents: w.actualBankDepositCents.toString(),
+          unexplainedVarianceCents: w.unexplainedVarianceCents.toString(),
+        })),
+        arbitrageAlerts: report.arbitrageAlerts.map((a) => ({
+          ...a,
+          exposureCents: a.exposureCents.toString(),
+        })),
+        railBenchmarks: report.railBenchmarks.map((b) => ({
+          ...b,
+          grossVolumeCents: b.grossVolumeCents.toString(),
+          recoverableLeakageCents: b.recoverableLeakageCents.toString(),
+        })),
+      };
+
+      const digestSha384 = canonicalSha384(serializedReport);
+      const keyId = process.env.SETTLER_SIGNING_KEY_ID || "settler-pqc-v1";
+      const ed25519Key = process.env.SETTLER_ED25519_SIGNING_KEY_PEM;
+      const mlDsaKey = process.env.SETTLER_PQC_SIGNING_KEY_PEM;
+      const slhDsaKey = process.env.SETTLER_SLH_DSA_SIGNING_KEY_PEM;
+
+      let signatureSuite = "unsigned";
+      let signatureEnvelope: DetachedSignatureEnvelope | undefined;
+      let archiveSeal: DetachedSignatureEnvelope | undefined;
+
+      if (ed25519Key && mlDsaKey) {
+        signatureEnvelope = signHybrid(
+          "proofpack",
+          digestSha384,
+          {
+            classicalPrivateKeyPem: ed25519Key,
+            postQuantumPrivateKeyPem: mlDsaKey,
+          },
+          keyId
+        );
+        signatureSuite = "hybrid-ed25519-ml-dsa-65";
+      } else if (mlDsaKey) {
+        signatureEnvelope = signDetachedEnvelope(
+          "proofpack",
+          digestSha384,
+          mlDsaKey,
+          keyId,
+          "ml-dsa-65"
+        );
+        signatureSuite = "ml-dsa-65";
+      }
+
+      if (slhDsaKey) {
+        archiveSeal = signArchiveSeal(digestSha384, slhDsaKey, keyId);
+        if (signatureSuite === "unsigned") {
+          signatureSuite = "slh-dsa-sha2-128s";
+        }
+      }
+
+      res.setHeader("X-Settler-Signature-Suite", signatureSuite);
+      return res.status(200).json({
+        ...serializedReport,
+        digestSha384,
+        attestation: {
+          signatureSuite,
+          quantumSafe: signatureSuite !== "unsigned",
+          ...(signatureEnvelope ? { signatureEnvelope } : {}),
+          ...(archiveSeal ? { archiveSeal } : {}),
+        },
+      });
+    } catch (error) {
+      logError("Cross-rail settlement graph analysis failed", error, { traceId: req.traceId });
+      return res.status(500).json({
+        error: "Internal Server Error",
+        message: "Failed to analyze cross-rail settlement graph",
         traceId: req.traceId,
       });
     }
