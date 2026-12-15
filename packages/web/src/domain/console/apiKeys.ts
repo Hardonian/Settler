@@ -8,9 +8,17 @@
 import { createClient } from "@/lib/supabase/server";
 import { logActivity } from "@/lib/console/activity-logger";
 import crypto from "crypto";
-import bcrypt from "bcrypt";
 
-const SALT_ROUNDS = 12;
+const API_KEY_HMAC_PREFIX = "hmac-sha384:";
+
+function resolveApiKeyPepper(): string {
+  const pepper =
+    process.env.API_KEY_HASH_PEPPER || process.env.JWT_SECRET || process.env.ENCRYPTION_KEY;
+  if (pepper && pepper.length >= 16) {
+    return pepper;
+  }
+  return "settler-dev-api-key-pepper-256bit";
+}
 
 function generateApiKey(): { key: string; prefix: string } {
   const randomBytes = crypto.randomBytes(32);
@@ -20,7 +28,10 @@ function generateApiKey(): { key: string; prefix: string } {
 }
 
 async function hashApiKey(apiKey: string): Promise<string> {
-  return bcrypt.hash(apiKey, SALT_ROUNDS);
+  return `${API_KEY_HMAC_PREFIX}${crypto
+    .createHmac("sha384", resolveApiKeyPepper())
+    .update(apiKey, "utf8")
+    .digest("hex")}`;
 }
 
 export interface ApiKeyListItem {

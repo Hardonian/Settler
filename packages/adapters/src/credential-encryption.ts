@@ -1,7 +1,11 @@
 /**
  * Credential Encryption
  *
- * Encrypts/decrypts credentials at rest using Supabase Vault or application-level encryption
+ * Encrypts/decrypts connector credentials at rest using:
+ * 1. Supabase Vault (when available)
+ * 2. v2 Authenticated AES-256-GCM (12-byte nonce, HKDF-SHA384 per-record subkey,
+ *    optional tenantId AAD binding, and `kid` key rotation)
+ * 3. Backward-compatible decryption for legacy 16-byte IV base64 ciphertexts
  */
 
 import { createClient } from "@supabase/supabase-js";
@@ -16,7 +20,31 @@ class CredentialEncryptionError extends Error {
   }
 }
 
-function getEncryptionKey(): string {
+export interface CredentialEncryptionOptions {
+  /** Binds ciphertext to a tenant via GCM AAD (prevents cross-tenant transplant) */
+  tenantId?: string;
+  /** Key version identifier for zero-downtime rotation */
+  keyId?: string;
+}
+
+function getEncryptionKey(keyId?: string): string {
+  if (keyId) {
+    const versioned = process.env[`CREDENTIAL_ENCRYPTION_KEY_${keyId.toUpperCase()}`];
+    if (versioned) return versioned;
+    if (process.env.CREDENTIAL_ENCRYPTION_KEYS_JSON) {
+      try {
+        const keyring = JSON.parse(process.env.CREDENTIAL_ENCRYPTION_KEYS_JSON) as Record<
+          string,
+          string
+        >;
+        if (typeof keyring[keyId] === "string" && keyring[keyId].length > 0) {
+          return keyring[keyId];
+        }
+      } catch {
+        // Fall through to primary key
+      }
+    }
+  }
   return process.env.CREDENTIAL_ENCRYPTION_KEY || process.env.SUPABASE_VAULT_KEY || "";
 }
 
@@ -31,13 +59,21 @@ function decodeEncryptionKeyOrThrow(encryptionKey: string): Buffer {
   return Buffer.from(encryptionKey, "hex");
 }
 
+function buildCredentialAad(kid: string, tenantId?: string): Buffer {
+  return Buffer.from(
+    JSON.stringify({ v: 2, alg: "aes-256-gcm", kid, tenantId: tenantId ?? null }),
+    "utf8"
+  );
+}
+
 /**
- * Encrypt credentials using pgcrypto or application-level encryption
+ * Encrypt credentials using Supabase Vault or v2 AES-256-GCM (12-byte nonce + HKDF-SHA384 + AAD)
  */
 export async function encryptCredentials(
   credentials: Record<string, unknown>,
   supabaseUrl: string,
-  supabaseServiceKey: string
+  supabaseServiceKey: string,
+  options: CredentialEncryptionOptions = {}
 ): Promise<string> {
   // Option 1: Use Supabase Vault (if available)
   try {
@@ -55,8 +91,9 @@ export async function encryptCredentials(
     console.warn("Supabase Vault not available, using application-level encryption");
   }
 
-  // Option 2: Application-level encryption using AES-256-GCM
-  const encryptionKey = getEncryptionKey();
+  // Option 2: Application-level v2 encryption using AES-256-GCM (12-byte IV + HKDF-SHA384 + AAD)
+  const kid = options.keyId ?? process.env.CREDENTIAL_ENCRYPTION_KEY_ID ?? "v1";
+  const encryptionKey = getEncryptionKey(options.keyId);
   if (!encryptionKey) {
     throw new CredentialEncryptionError(
       "Credential encryption unavailable: configure Supabase Vault or CREDENTIAL_ENCRYPTION_KEY",
@@ -65,29 +102,42 @@ export async function encryptCredentials(
   }
 
   const crypto = await import("crypto");
-  const algorithm = "aes-256-gcm";
-  const key = decodeEncryptionKeyOrThrow(encryptionKey);
-  const iv = crypto.randomBytes(16);
+  const masterKey = decodeEncryptionKeyOrThrow(encryptionKey);
+  const salt = crypto.randomBytes(16);
+  const recordKey = Buffer.from(
+    crypto.hkdfSync("sha384", masterKey, salt, Buffer.from(`settler:adapter:cred:v2:${kid}`), 32)
+  );
+  const iv = crypto.randomBytes(12);
+  const aad = buildCredentialAad(kid, options.tenantId);
 
-  const cipher = crypto.createCipheriv(algorithm, key, iv);
+  const cipher = crypto.createCipheriv("aes-256-gcm", recordKey, iv);
+  cipher.setAAD(aad);
   const encrypted = Buffer.concat([
     cipher.update(JSON.stringify(credentials), "utf8"),
     cipher.final(),
   ]);
-
   const authTag = cipher.getAuthTag();
 
-  // Return base64 encoded: iv:authTag:encrypted
-  return Buffer.concat([iv, authTag, encrypted]).toString("base64");
+  return JSON.stringify({
+    v: 2,
+    alg: "aes-256-gcm",
+    kid,
+    salt: salt.toString("hex"),
+    iv: iv.toString("hex"),
+    authTag: authTag.toString("hex"),
+    encrypted: encrypted.toString("hex"),
+    ...(options.tenantId ? { tenantBound: true } : {}),
+  });
 }
 
 /**
- * Decrypt credentials
+ * Decrypt credentials (supports Supabase Vault, v2 JSON AAD envelope, and legacy 16-byte IV base64)
  */
 export async function decryptCredentials(
   encryptedCredentials: string,
   supabaseUrl: string,
-  supabaseServiceKey: string
+  supabaseServiceKey: string,
+  options: CredentialEncryptionOptions = {}
 ): Promise<Record<string, unknown>> {
   // Option 1: Supabase Vault
   try {
@@ -104,19 +154,77 @@ export async function decryptCredentials(
   }
 
   // Option 2: Application-level decryption
-  const encryptionKey = getEncryptionKey();
+  let parsedV2: {
+    v?: number;
+    alg?: string;
+    kid?: string;
+    salt?: string;
+    iv?: string;
+    authTag?: string;
+    encrypted?: string;
+    tenantBound?: boolean;
+  } | null = null;
+  if (encryptedCredentials.trimStart().startsWith("{")) {
+    try {
+      const candidate = JSON.parse(encryptedCredentials) as typeof parsedV2;
+      if (candidate && candidate.v === 2) {
+        parsedV2 = candidate;
+      }
+    } catch {
+      // Not valid JSON; treat as legacy base64 below
+    }
+  }
+
+  const encryptionKey = getEncryptionKey(parsedV2?.kid ?? options.keyId);
   if (encryptionKey) {
     try {
       const crypto = await import("crypto");
-      const algorithm = "aes-256-gcm";
-      const key = decodeEncryptionKeyOrThrow(encryptionKey);
+      const masterKey = decodeEncryptionKeyOrThrow(encryptionKey);
+
+      if (parsedV2) {
+        if (
+          parsedV2.alg !== "aes-256-gcm" ||
+          !parsedV2.kid ||
+          !parsedV2.salt ||
+          !parsedV2.iv ||
+          !parsedV2.authTag ||
+          !parsedV2.encrypted
+        ) {
+          throw new Error("Invalid v2 envelope");
+        }
+        if (parsedV2.tenantBound && !options.tenantId) {
+          throw new Error("Tenant context required");
+        }
+        const recordKey = Buffer.from(
+          crypto.hkdfSync(
+            "sha384",
+            masterKey,
+            Buffer.from(parsedV2.salt, "hex"),
+            Buffer.from(`settler:adapter:cred:v2:${parsedV2.kid}`),
+            32
+          )
+        );
+        const decipher = crypto.createDecipheriv(
+          "aes-256-gcm",
+          recordKey,
+          Buffer.from(parsedV2.iv, "hex")
+        );
+        decipher.setAAD(buildCredentialAad(parsedV2.kid, options.tenantId));
+        decipher.setAuthTag(Buffer.from(parsedV2.authTag, "hex"));
+        const decrypted = Buffer.concat([
+          decipher.update(Buffer.from(parsedV2.encrypted, "hex")),
+          decipher.final(),
+        ]);
+        return JSON.parse(decrypted.toString("utf8")) as Record<string, unknown>;
+      }
+
+      // Legacy base64 format: iv(16) || authTag(16) || encrypted
       const buffer = Buffer.from(encryptedCredentials, "base64");
+      const iv = buffer.subarray(0, 16);
+      const authTag = buffer.subarray(16, 32);
+      const encrypted = buffer.subarray(32);
 
-      const iv = buffer.slice(0, 16);
-      const authTag = buffer.slice(16, 32);
-      const encrypted = buffer.slice(32);
-
-      const decipher = crypto.createDecipheriv(algorithm, key, iv);
+      const decipher = crypto.createDecipheriv("aes-256-gcm", masterKey, iv);
       decipher.setAuthTag(authTag);
 
       const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
@@ -168,9 +276,10 @@ export async function decryptCredentials(
 export async function encryptToken(
   token: string,
   supabaseUrl: string,
-  supabaseServiceKey: string
+  supabaseServiceKey: string,
+  options: CredentialEncryptionOptions = {}
 ): Promise<string> {
-  return encryptCredentials({ token }, supabaseUrl, supabaseServiceKey);
+  return encryptCredentials({ token }, supabaseUrl, supabaseServiceKey, options);
 }
 
 /**
@@ -179,8 +288,14 @@ export async function encryptToken(
 export async function decryptToken(
   encryptedToken: string,
   supabaseUrl: string,
-  supabaseServiceKey: string
+  supabaseServiceKey: string,
+  options: CredentialEncryptionOptions = {}
 ): Promise<string> {
-  const decrypted = await decryptCredentials(encryptedToken, supabaseUrl, supabaseServiceKey);
+  const decrypted = await decryptCredentials(
+    encryptedToken,
+    supabaseUrl,
+    supabaseServiceKey,
+    options
+  );
   return decrypted.token as string;
 }

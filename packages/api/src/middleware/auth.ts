@@ -6,6 +6,7 @@ import { logWarn, logError } from "../utils/logger";
 import { config } from "../config";
 import { sendProblemJson } from "../utils/problem-json";
 import { prisma } from "../infrastructure/db/prisma";
+import { ZeroTrustAuth } from "../infrastructure/security/ZeroTrustAuth";
 
 export interface AuthRequest extends Request {
   /**
@@ -219,15 +220,20 @@ async function validateJWT(req: AuthRequest, token: string): Promise<void> {
   }
 
   try {
-    const decoded = jwt.verify(token, config.jwt.secret, {
+    const verificationSecret = ZeroTrustAuth.resolveVerificationSecret(token, config.jwt.secret);
+    const decoded = jwt.verify(token, verificationSecret, {
       algorithms: ["HS512", "HS384", "HS256"],
       issuer: "settler-api",
       audience: "settler-client",
-    }) as { userId: string; tenantId?: string; type?: string };
+    }) as { userId: string; tenantId?: string; type?: string; jti?: string };
 
     // Check token type (access vs refresh)
     if (decoded.type === "refresh") {
       throw new Error("Refresh tokens cannot be used for API access");
+    }
+
+    if (ZeroTrustAuth.isAccessTokenRevoked(decoded.jti)) {
+      throw new Error("Token has been revoked");
     }
 
     req.userId = decoded.userId;

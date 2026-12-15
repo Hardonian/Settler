@@ -6,6 +6,7 @@
  */
 
 import { NextRequest } from "next/server";
+import crypto from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/server";
 import bcrypt from "bcrypt";
 import { prisma } from "../db/prismaClient";
@@ -23,7 +24,29 @@ type ApiKeyUpdate = {
   last_used_at: string;
 };
 
+const API_KEY_HMAC_PREFIX = "hmac-sha384:";
+
+function resolveApiKeyPepper(): string {
+  const pepper =
+    process.env.API_KEY_HASH_PEPPER || process.env.JWT_SECRET || process.env.ENCRYPTION_KEY;
+  if (pepper && pepper.length >= 16) {
+    return pepper;
+  }
+  return "settler-dev-api-key-pepper-256bit";
+}
+
 async function verifyApiKey(apiKey: string, hash: string): Promise<boolean> {
+  if (hash.startsWith(API_KEY_HMAC_PREFIX)) {
+    const expected = Buffer.from(
+      `${API_KEY_HMAC_PREFIX}${crypto
+        .createHmac("sha384", resolveApiKeyPepper())
+        .update(apiKey, "utf8")
+        .digest("hex")}`,
+      "utf8"
+    );
+    const actual = Buffer.from(hash, "utf8");
+    return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+  }
   return bcrypt.compare(apiKey, hash);
 }
 

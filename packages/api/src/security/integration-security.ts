@@ -41,17 +41,21 @@ export interface IntegrationCredential {
 }
 
 /**
- * Encrypt credential using AES-256-GCM
- * In production, use AWS KMS, HashiCorp Vault, or similar
+ * Encrypt credential using AES-256-GCM (12-byte nonce + optional tenant/integration AAD)
+ * In production, back keys with KMS/HSM envelope wrapping.
  */
 export function encryptCredential(
   credential: string,
-  encryptionKey: string
+  encryptionKey: string,
+  aad?: string
 ): { encrypted: string; iv: string; tag: string } {
   assertValidEncryptionKey(encryptionKey);
   const algorithm = "aes-256-gcm";
-  const iv = crypto.randomBytes(16);
+  const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv(algorithm, Buffer.from(encryptionKey, "hex"), iv);
+  if (aad) {
+    cipher.setAAD(Buffer.from(aad, "utf8"));
+  }
 
   let encrypted = cipher.update(credential, "utf8", "hex");
   encrypted += cipher.final("hex");
@@ -66,13 +70,14 @@ export function encryptCredential(
 }
 
 /**
- * Decrypt credential using AES-256-GCM
+ * Decrypt credential using AES-256-GCM (supports 12-byte and legacy 16-byte IVs + optional AAD)
  */
 export function decryptCredential(
   encrypted: string,
   iv: string,
   tag: string,
-  encryptionKey: string
+  encryptionKey: string,
+  aad?: string
 ): string {
   assertValidEncryptionKey(encryptionKey);
   if (!HEX_PATTERN.test(iv) || !HEX_PATTERN.test(tag) || !HEX_PATTERN.test(encrypted)) {
@@ -84,6 +89,9 @@ export function decryptCredential(
     Buffer.from(encryptionKey, "hex"),
     Buffer.from(iv, "hex")
   );
+  if (aad) {
+    decipher.setAAD(Buffer.from(aad, "utf8"));
+  }
 
   decipher.setAuthTag(Buffer.from(tag, "hex"));
 

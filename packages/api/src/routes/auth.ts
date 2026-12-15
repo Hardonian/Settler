@@ -83,8 +83,12 @@ router.post("/login", validateRequest(loginSchema), async (req: Request, res: Re
           ? config.jwt.refreshTokenExpiry
           : "7d";
 
-    // Generate access token (15 minutes)
-    const accessToken = jwt.sign({ userId: user.id, type: "access" }, jwtSecret, {
+    const signingKeyId = process.env.JWT_SIGNING_KEY_ID || "v1";
+
+    // Generate access token (15 minutes, HS512 + kid + jti for revocation tracking)
+    const accessToken = jwt.sign({ userId: user.id, type: "access", jti: uuidv4() }, jwtSecret, {
+      algorithm: "HS512",
+      keyid: signingKeyId,
       expiresIn: accessTokenExpiry,
       issuer: "settler-api",
       audience: "settler-client",
@@ -96,6 +100,8 @@ router.post("/login", validateRequest(loginSchema), async (req: Request, res: Re
       { userId: user.id, tokenId: refreshTokenId, type: "refresh" },
       refreshSecret,
       {
+        algorithm: "HS512",
+        keyid: signingKeyId,
         expiresIn: refreshTokenExpiry,
         issuer: "settler-api",
         audience: "settler-client",
