@@ -3,18 +3,18 @@ name: Rust Verify
 on:
   pull_request:
     paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.vscode/**'
+      - "**.md"
+      - "docs/**"
+      - ".vscode/**"
   push:
     branches: [main, develop]
     paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.vscode/**'
+      - "**.md"
+      - "docs/**"
+      - ".vscode/**"
   workflow_dispatch:
   schedule:
-    - cron: "0 6 * * 1"  # weekly Mon 06:00 UTC
+    - cron: "0 6 * * 1" # weekly Mon 06:00 UTC
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -72,6 +72,23 @@ jobs:
 
       - name: Build wasm verifier
         run: cargo build -p settler-verify-wasm --target wasm32-unknown-unknown --all-features
+
+      - name: Verify wasm PQC export symbols
+        run: |
+          cargo build -p settler-verify-wasm --target wasm32-unknown-unknown --release
+          node -e '
+            const fs = require("fs");
+            const wasm = fs.readFileSync("target/wasm32-unknown-unknown/release/settler_verify_wasm.wasm");
+            const mod = new WebAssembly.Module(wasm);
+            const exports = WebAssembly.Module.exports(mod).map((e) => e.name);
+            for (const sym of ["verify_manifest", "verify_smt", "verify_compact_smt", "verify_pqc_signature"]) {
+              if (!exports.includes(sym)) {
+                console.error("Missing WASM export:", sym, "found:", exports);
+                process.exit(1);
+              }
+            }
+            console.log("Verified WASM exports:", exports.filter((n) => n.startsWith("verify_")));
+          '
 
       - name: Build all targets
         run: cargo build --workspace --all-targets --all-features

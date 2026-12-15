@@ -13,7 +13,56 @@ export interface ProofpackVerificationOutcome {
   computedRoot: string;
   declaredRoot: string;
   leavesCount: number;
+  hashAlgorithm?: string;
+  signatureSuite?: string;
+  quantumSafe?: boolean;
   error?: string;
+}
+
+const QUANTUM_SAFE_SUITES = new Set([
+  "ml-dsa-65",
+  "ml-dsa-87",
+  "slh-dsa-sha2-128s",
+  "slh-dsa-sha2-128f",
+  "hybrid-ed25519-ml-dsa-65",
+]);
+
+function extractPqcMetadata(parsed: Record<string, unknown>): {
+  hashAlgorithm?: string;
+  signatureSuite?: string;
+  quantumSafe?: boolean;
+} {
+  const integrity = parsed.integrity as Record<string, unknown> | undefined;
+  const pqcAttestation = parsed.pqc_attestation as
+    { algorithm?: string; envelope?: { algorithm?: string } } | undefined;
+  const pkg = parsed.package as
+    | { signatureEnvelope?: { algorithm?: string }; archiveSeal?: { algorithm?: string } }
+    | undefined;
+  const archiveSeal = parsed.archive_seal as { envelope?: { algorithm?: string } } | undefined;
+
+  const hashAlgorithm =
+    (typeof parsed.hash_algorithm === "string" && parsed.hash_algorithm) ||
+    (typeof integrity?.algorithm === "string" && integrity.algorithm) ||
+    undefined;
+
+  const signatureSuite =
+    (typeof parsed.signature_suite === "string" && parsed.signature_suite) ||
+    pqcAttestation?.envelope?.algorithm ||
+    pqcAttestation?.algorithm ||
+    pkg?.signatureEnvelope?.algorithm ||
+    archiveSeal?.envelope?.algorithm ||
+    pkg?.archiveSeal?.algorithm ||
+    undefined;
+
+  const quantumSafe =
+    Boolean(signatureSuite && QUANTUM_SAFE_SUITES.has(signatureSuite)) ||
+    Boolean(archiveSeal || pkg?.archiveSeal);
+
+  return {
+    ...(hashAlgorithm ? { hashAlgorithm } : {}),
+    ...(signatureSuite ? { signatureSuite } : {}),
+    ...(signatureSuite || archiveSeal || pkg?.archiveSeal ? { quantumSafe } : {}),
+  };
 }
 
 export function canonicalJsonBrowser(value: unknown): string {
@@ -75,6 +124,7 @@ export async function verifyProofpackJson(
         computedRoot,
         declaredRoot,
         leavesCount,
+        ...extractPqcMetadata(parsed),
       };
     }
 
@@ -95,6 +145,7 @@ export async function verifyProofpackJson(
         computedRoot: computedRoot.substring(0, 64),
         declaredRoot,
         leavesCount,
+        ...extractPqcMetadata(parsed),
       };
     }
 
@@ -128,6 +179,7 @@ export async function verifyProofpackJson(
         computedRoot,
         declaredRoot,
         leavesCount: resultsLen,
+        ...extractPqcMetadata(parsed),
         error: isValid ? undefined : "Canonical payload SHA-256 commitment mismatch.",
       };
     }

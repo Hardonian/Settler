@@ -824,12 +824,18 @@ const fn compute_ntt_zetas_mont() -> [i32; 256] {
 const NTT_ZETAS_MONT: [i32; 256] = compute_ntt_zetas_mont();
 const ML_DSA_QINV: i32 = 58_728_449; // q^{-1} mod 2^32
 const ML_DSA_R2_MOD_Q: i32 = 2_365_951; // (2^32)^2 mod q
-const INV_N_MONT: i32 = 41_978; // (256^{-1} * 2^32) mod q
+const INV_N_MONT: i32 = 16_382; // (256^{-1} * 2^32) mod q
 
 #[inline]
 fn montgomery_reduce(a: i64) -> i32 {
     let t = (a as i32).wrapping_mul(ML_DSA_QINV);
     ((a - i64::from(t) * i64::from(ML_DSA_Q)) >> 32) as i32
+}
+
+#[inline]
+fn reduce32(a: i32) -> i32 {
+    let t = (a + (1 << 22)) >> 23;
+    a - t * ML_DSA_Q
 }
 
 #[inline]
@@ -1102,7 +1108,8 @@ fn ml_dsa_65_verify(pk: &[u8], msg: &[u8], ctx: &[u8], sig: &[u8]) -> Result<boo
         ntt(&mut t1_scaled);
 
         for j in 0..ML_DSA_N {
-            acc[j] -= montgomery_reduce(i64::from(c_hat[j]) * i64::from(t1_scaled[j]));
+            acc[j] =
+                reduce32(acc[j] - montgomery_reduce(i64::from(c_hat[j]) * i64::from(t1_scaled[j])));
         }
 
         inv_ntt(&mut acc);

@@ -1,8 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { EvidenceManifest, NamedFile, VerificationResult } from "@/types/verification";
-import { verifyBundle } from "@/lib/verify.browser";
+import type {
+  EvidenceManifest,
+  NamedFile,
+  PqcVerificationResult,
+  VerificationResult,
+} from "@/types/verification";
+import { verifyBundle, verifyPqcSignature } from "@/lib/verify.browser";
+import { canonicalJsonBrowser } from "@/lib/proofpack-verifier";
 
 const bytesFromFile = async (file: File): Promise<number[]> => {
   const buffer = await file.arrayBuffer();
@@ -13,6 +19,11 @@ export default function VerifyClient() {
   const [manifestFile, setManifestFile] = useState<File | null>(null);
   const [bundleFiles, setBundleFiles] = useState<FileList | null>(null);
   const [result, setResult] = useState<VerificationResult | null>(null);
+  const [pqcStatus, setPqcStatus] = useState<{
+    hashAlgorithm: string;
+    signatureSuite: string;
+    pqcResult?: PqcVerificationResult;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "running" | "complete">("idle");
 
@@ -26,6 +37,7 @@ export default function VerifyClient() {
   const runVerification = async () => {
     setError(null);
     setResult(null);
+    setPqcStatus(null);
     if (!manifestFile || !bundleFiles) {
       setError("Select a manifest and bundle files before verifying.");
       return;
@@ -49,6 +61,26 @@ export default function VerifyClient() {
         setStatus("complete");
         return;
       }
+
+      let pqcResult: PqcVerificationResult | undefined;
+      if (manifest.pqc_attestation) {
+        const unsignedManifest: Record<string, unknown> = { ...manifest };
+        delete unsignedManifest.pqc_attestation;
+        pqcResult = await verifyPqcSignature({
+          algorithm: manifest.pqc_attestation.algorithm,
+          public_key_hex: manifest.pqc_attestation.public_key_hex,
+          signature_hex: manifest.pqc_attestation.signature_hex,
+          message: canonicalJsonBrowser(unsignedManifest),
+          context: manifest.pqc_attestation.context ?? "",
+        });
+      }
+
+      setPqcStatus({
+        hashAlgorithm: manifest.hash_algorithm ?? "sha256",
+        signatureSuite:
+          manifest.signature_suite ?? manifest.pqc_attestation?.algorithm ?? "unsigned",
+        ...(pqcResult ? { pqcResult } : {}),
+      });
       setResult(verification);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Verification failed.");
@@ -104,6 +136,7 @@ export default function VerifyClient() {
             setManifestFile(null);
             setBundleFiles(null);
             setResult(null);
+            setPqcStatus(null);
             setError(null);
             setStatus("idle");
           }}
@@ -119,15 +152,27 @@ export default function VerifyClient() {
       )}
       {result && (
         <div className="rounded-lg border border-border bg-muted/50 p-4">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <h3 className="text-lg font-semibold text-foreground">Verification result</h3>
-            <span
-              className={
-                result.success ? "text-green-600 font-semibold" : "text-red-600 font-semibold"
-              }
-            >
-              {result.success ? "Pass" : "Fail"}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {pqcStatus && (
+                <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-900">
+                  {pqcStatus.hashAlgorithm.toUpperCase()} ·{" "}
+                  {pqcStatus.pqcResult?.valid
+                    ? `Quantum-Safe (${pqcStatus.pqcResult.algorithm})`
+                    : pqcStatus.signatureSuite === "unsigned"
+                      ? "Hash-Verified"
+                      : pqcStatus.signatureSuite}
+                </span>
+              )}
+              <span
+                className={
+                  result.success ? "text-green-600 font-semibold" : "text-red-600 font-semibold"
+                }
+              >
+                {result.success ? "Pass" : "Fail"}
+              </span>
+            </div>
           </div>
           {result.mismatches.length === 0 ? (
             <p className="text-sm text-muted-foreground">No mismatches detected.</p>
