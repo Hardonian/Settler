@@ -143,10 +143,7 @@ const SLH_DSA_SHA2_128F_SPKI_PREFIX: [u8; 18] = [
     0x21, 0x00,
 ];
 
-fn normalize_public_key<'a>(
-    algorithm: PqcAlgorithm,
-    pk: &'a [u8],
-) -> Result<&'a [u8], &'static str> {
+fn normalize_public_key(algorithm: PqcAlgorithm, pk: &[u8]) -> Result<&[u8], &'static str> {
     match algorithm {
         PqcAlgorithm::MlDsa65 => {
             if pk.len() == ML_DSA_65_PK_LEN {
@@ -692,9 +689,7 @@ fn keccak_f1600(st: &mut [u64; 25]) {
         }
 
         for j in (0..25).step_by(5) {
-            for i in 0..5 {
-                bc[i] = st[j + i];
-            }
+            bc.copy_from_slice(&st[j..(5 + j)]);
             for i in 0..5 {
                 st[j + i] ^= (!bc[(i + 1) % 5]) & bc[(i + 2) % 5];
             }
@@ -937,11 +932,10 @@ fn unpack_z(bytes: &[u8]) -> [[i32; ML_DSA_N]; ML_DSA_65_L] {
         let chunk = &bytes[i * 640..(i + 1) * 640];
         for g in 0..128 {
             let b = &chunk[g * 5..(g + 1) * 5];
-            let raw0 = (i32::from(b[0]) | (i32::from(b[1]) << 8) | (i32::from(b[2]) << 16))
+            let raw0 =
+                (i32::from(b[0]) | (i32::from(b[1]) << 8) | (i32::from(b[2]) << 16)) & 0x0f_ffff;
+            let raw1 = ((i32::from(b[2]) >> 4) | (i32::from(b[3]) << 4) | (i32::from(b[4]) << 12))
                 & 0x0f_ffff;
-            let raw1 =
-                ((i32::from(b[2]) >> 4) | (i32::from(b[3]) << 4) | (i32::from(b[4]) << 12))
-                    & 0x0f_ffff;
             poly[2 * g] = ML_DSA_65_GAMMA1 - raw0;
             poly[2 * g + 1] = ML_DSA_65_GAMMA1 - raw1;
         }
@@ -1005,12 +999,7 @@ fn use_hint(hint: u8, r: i32) -> u8 {
     }
 }
 
-fn ml_dsa_65_verify(
-    pk: &[u8],
-    msg: &[u8],
-    ctx: &[u8],
-    sig: &[u8],
-) -> Result<bool, &'static str> {
+fn ml_dsa_65_verify(pk: &[u8], msg: &[u8], ctx: &[u8], sig: &[u8]) -> Result<bool, &'static str> {
     if pk.len() != ML_DSA_65_PK_LEN {
         return Err("ML-DSA-65 public key must be 1952 bytes");
     }

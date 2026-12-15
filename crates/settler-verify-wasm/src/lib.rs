@@ -65,25 +65,6 @@ pub fn verify_smt(proof_json: &str) -> String {
 }
 
 #[wasm_bindgen]
-pub fn verify_pqc_signature(request_json: &str) -> String {
-    let parsed: Result<settler_kernel::PqcVerificationRequest, serde_json::Error> =
-        serde_json::from_str(request_json);
-    let result = match parsed {
-        Ok(req) => settler_kernel::verify_pqc_request(&req),
-        Err(err) => settler_kernel::PqcVerificationResult {
-            valid: false,
-            algorithm: "unknown".to_string(),
-            quantum_safe: false,
-            error: Some(format!("Invalid PQC verification request JSON: {err}")),
-        },
-    };
-
-    serde_json::to_string(&result).unwrap_or_else(|_| {
-        "{\"valid\":false,\"algorithm\":\"unknown\",\"quantum_safe\":false,\"error\":\"serialization_failed\"}".to_string()
-    })
-}
-
-#[wasm_bindgen]
 pub fn verify_compact_smt(compact_proof_json: &str) -> String {
     let parsed: Result<settler_kernel::CompactSmtProof, serde_json::Error> =
         serde_json::from_str(compact_proof_json);

@@ -1,9 +1,12 @@
+import { generateKeyPairSync, sign } from "node:crypto";
 import {
   verifyBundle,
   verifyManifestNative,
+  hashHex,
   sha256Hex,
   loadVerifier,
   verifySmt,
+  verifyPqcSignature,
 } from "../verify.node";
 import type { EvidenceManifest, NamedFile, SmtProof } from "../../types/verification";
 
@@ -389,5 +392,69 @@ describe("Web Proofpack Verifier", () => {
     expect(result.valid).toBe(false);
     expect(result.computed_root).not.toBe(tamperedProof.root_hex);
     expect(result.error).toBeDefined();
+  });
+
+  it("verifies crypto-agile v2 SHA-384 manifests and detects digest mismatches", async () => {
+    const sha384A = await hashHex(fileAContent, "sha384");
+    const sha384B = await hashHex(fileBContent, "sha384");
+
+    const v2Manifest: EvidenceManifest = {
+      input_hashes: { left: sha384A, right: sha384B },
+      ruleset_hash: "ruleset-sha384",
+      output_hashes: { result: "result-sha384" },
+      files: [
+        { path: "records-left.json", sha256: hashA, digest: sha384A, role: "input" },
+        { path: "records-right.json", sha256: hashB, digest: sha384B, role: "input" },
+      ],
+      kernel_version: "0.2.0",
+      deterministic_statement: "Deterministic outputs verified",
+      schema_version: "v2",
+      hash_algorithm: "sha384",
+    };
+
+    const ok = await verifyManifestNative(v2Manifest, getFiles());
+    expect(ok.success).toBe(true);
+
+    const badDigestManifest: EvidenceManifest = {
+      ...v2Manifest,
+      files: [
+        { path: "records-left.json", sha256: hashA, digest: "0".repeat(96), role: "input" },
+        { path: "records-right.json", sha256: hashB, digest: sha384B, role: "input" },
+      ],
+    };
+    const bad = await verifyManifestNative(badDigestManifest, getFiles());
+    expect(bad.success).toBe(false);
+    expect(bad.mismatches[0]?.reason).toContain("Crypto-agile sha384 digest mismatch");
+  });
+
+  it("verifies NIST FIPS 204 ML-DSA-65 and FIPS 205 SLH-DSA-SHA2-128s signatures", async () => {
+    const gen = generateKeyPairSync as unknown as (alg: string) => {
+      publicKey: { export: (opts: { type: "spki"; format: "der" }) => Buffer };
+      privateKey: unknown;
+    };
+
+    for (const alg of ["ml-dsa-65", "slh-dsa-sha2-128s"] as const) {
+      const kp = gen(alg);
+      const spkiHex = kp.publicKey.export({ type: "spki", format: "der" }).toString("hex");
+      const msg = "settler:pqc:verify:test";
+      const sigHex = sign(null, Buffer.from(msg, "utf8"), kp.privateKey as never).toString("hex");
+
+      const ok = await verifyPqcSignature({
+        algorithm: alg,
+        public_key_hex: spkiHex,
+        signature_hex: sigHex,
+        message: msg,
+      });
+      expect(ok.valid).toBe(true);
+      expect(ok.quantum_safe).toBe(true);
+
+      const bad = await verifyPqcSignature({
+        algorithm: alg,
+        public_key_hex: spkiHex,
+        signature_hex: sigHex,
+        message: "tampered-message",
+      });
+      expect(bad.valid).toBe(false);
+    }
   });
 });

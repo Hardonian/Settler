@@ -2,6 +2,8 @@ import { safeJsonParse } from "@/lib/utils/safe-parse";
 import type {
   EvidenceManifest,
   NamedFile,
+  PqcVerificationRequest,
+  PqcVerificationResult,
   SmtProof,
   SmtVerificationResult,
   VerificationResult,
@@ -98,5 +100,29 @@ export async function verifySmt(proof: SmtProof): Promise<SmtVerificationResult>
   };
 }
 
-export { sha256Hex, verifyManifestNative } from "./verify.shared";
+export async function verifyPqcSignature(
+  request: PqcVerificationRequest
+): Promise<PqcVerificationResult> {
+  try {
+    const verifier = await loadVerifier();
+    if (verifier?.verify_pqc_signature) {
+      const response = safeJsonParse<PqcVerificationResult>(
+        verifier.verify_pqc_signature(JSON.stringify(request)),
+        "WASM PQC verification response"
+      );
+      if (response) return response;
+    }
+  } catch (error) {
+    console.warn("[verify] browser WASM PQC verification failed", error);
+  }
+
+  return {
+    valid: false,
+    algorithm: request.algorithm,
+    quantum_safe: true,
+    error: "Browser WASM PQC verifier unavailable or execution failed",
+  };
+}
+
+export { hashHex, sha256Hex, verifyManifestNative } from "./verify.shared";
 export { verifyProofpackJson, type ProofpackVerificationOutcome } from "./proofpack-verifier";

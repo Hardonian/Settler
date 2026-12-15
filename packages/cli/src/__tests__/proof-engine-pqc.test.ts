@@ -65,12 +65,14 @@ describe("CLI proof-engine post-quantum & HMAC-SHA384 signing", () => {
     process.env.REQUIEM_PROOF_KEY = "legacy-key-123";
 
     const pack = buildProofpack("exec_cli_legacy_01");
-    const { signature: _newSig, ...unsigned } = pack;
+    const unsigned = { ...pack } as Record<string, unknown>;
+    delete unsigned.signature;
+    const unsignedPack = unsigned as Omit<typeof pack, "signature">;
     const legacySig = createHash("blake2s256")
-      .update(`${canonicalHash(unsigned)}:legacy-key-123`)
+      .update(`${canonicalHash(unsignedPack)}:legacy-key-123`)
       .digest("hex");
 
-    expect(verifyProofpack({ ...unsigned, signature: legacySig })).toEqual({ valid: true });
-    expect(signProofpack(unsigned).startsWith("hmac-sha384:")).toBe(true);
+    expect(verifyProofpack({ ...unsignedPack, signature: legacySig })).toEqual({ valid: true });
+    expect(signProofpack(unsignedPack).startsWith("hmac-sha384:")).toBe(true);
   });
 });
