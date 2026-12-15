@@ -36,12 +36,12 @@ jobs:
           # Note: These secrets should already be set, but this ensures they're up to date
           if [ -n "${{ secrets.UPSTASH_REDIS_REST_URL }}" ]; then
             echo "Setting UPSTASH_REDIS_REST_URL..."
-            supabase secrets set UPSTASH_REDIS_REST_URL="${{ secrets.UPSTASH_REDIS_REST_URL }}" --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} || true
+            supabase secrets set UPSTASH_REDIS_REST_URL="${{ secrets.UPSTASH_REDIS_REST_URL }}" --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} --yes || true
           fi
 
           if [ -n "${{ secrets.UPSTASH_REDIS_REST_TOKEN }}" ]; then
             echo "Setting UPSTASH_REDIS_REST_TOKEN..."
-            supabase secrets set UPSTASH_REDIS_REST_TOKEN="${{ secrets.UPSTASH_REDIS_REST_TOKEN }}" --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} || true
+            supabase secrets set UPSTASH_REDIS_REST_TOKEN="${{ secrets.UPSTASH_REDIS_REST_TOKEN }}" --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} --yes || true
           fi
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -52,17 +52,17 @@ jobs:
           supabase link --project-ref ${{ secrets.SUPABASE_PROJECT_REF }}
 
           # Deploy authentication and rate limiting function
-          supabase functions deploy auth_edge_guard --project-ref ${{ secrets.SUPABASE_PROJECT_REF }}
+          supabase functions deploy auth_edge_guard --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} --yes
 
           # Deploy all billing-related edge functions
-          supabase functions deploy log-usage --project-ref ${{ secrets.SUPABASE_PROJECT_REF }}
-          supabase functions deploy compute-bill --project-ref ${{ secrets.SUPABASE_PROJECT_REF }}
-          supabase functions deploy trigger-upgrade-alert --project-ref ${{ secrets.SUPABASE_PROJECT_REF }}
-          supabase functions deploy sync-usage-to-stripe --project-ref ${{ secrets.SUPABASE_PROJECT_REF }}
-          supabase functions deploy integration-sync-stripe --project-ref ${{ secrets.SUPABASE_PROJECT_REF }}
-          supabase functions deploy integration-sync-shopify --project-ref ${{ secrets.SUPABASE_PROJECT_REF }}
-          supabase functions deploy integration-sync-paypal --project-ref ${{ secrets.SUPABASE_PROJECT_REF }}
-          supabase functions deploy integration-sync-tiktok --project-ref ${{ secrets.SUPABASE_PROJECT_REF }}
+          supabase functions deploy log-usage --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} --yes
+          supabase functions deploy compute-bill --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} --yes
+          supabase functions deploy trigger-upgrade-alert --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} --yes
+          supabase functions deploy sync-usage-to-stripe --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} --yes
+          supabase functions deploy integration-sync-stripe --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} --yes
+          supabase functions deploy integration-sync-shopify --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} --yes
+          supabase functions deploy integration-sync-paypal --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} --yes
+          supabase functions deploy integration-sync-tiktok --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} --yes
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
