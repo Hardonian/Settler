@@ -9,7 +9,20 @@
 
 import { PrismaClient, Prisma } from "@prisma/client";
 import { logInfo } from "../../utils/logger";
-import { canonicalSha256 } from "@settler/proofs";
+import {
+  canonicalSha256,
+  signArchiveSeal,
+  signDetachedEnvelope,
+  signHybrid,
+  type DetachedSignatureEnvelope,
+} from "@settler/proofs";
+
+export interface ProofPackageSigningKeys {
+  keyId: string;
+  ed25519PrivateKeyPem?: string;
+  mlDsaPrivateKeyPem?: string;
+  slhDsaPrivateKeyPem?: string;
+}
 
 export interface ProofPackageRequest {
   tenantId: string;
@@ -17,6 +30,8 @@ export interface ProofPackageRequest {
   packageType: "run_summary" | "exception_resolution" | "audit_export";
   narrative?: string;
   requestedBy: string;
+  /** Optional explicit PQC signing keys; falls back to env-configured KMS/signing keys when set */
+  signingKeys?: ProofPackageSigningKeys;
 }
 
 export interface ProofPackageResult {
@@ -25,6 +40,9 @@ export interface ProofPackageResult {
   completenessScore: number;
   packageHash: string;
   evidenceCount: number;
+  signatureSuite: string;
+  signatureEnvelope?: DetachedSignatureEnvelope;
+  archiveSeal?: DetachedSignatureEnvelope;
 }
 
 export class ProofPackageOrchestrator {
@@ -100,6 +118,53 @@ export class ProofPackageOrchestrator {
       narrative
     );
 
+    // 7b. Optional Post-Quantum / Hybrid Cryptographic Seal (Ed25519 + ML-DSA-65 + SLH-DSA)
+    const keys: ProofPackageSigningKeys = request.signingKeys ?? {
+      keyId: process.env.SETTLER_SIGNING_KEY_ID || "settler-pqc-v1",
+      ed25519PrivateKeyPem: process.env.SETTLER_ED25519_SIGNING_KEY_PEM,
+      mlDsaPrivateKeyPem: process.env.SETTLER_PQC_SIGNING_KEY_PEM,
+      slhDsaPrivateKeyPem: process.env.SETTLER_SLH_DSA_SIGNING_KEY_PEM,
+    };
+
+    let signatureEnvelope: DetachedSignatureEnvelope | undefined;
+    let archiveSeal: DetachedSignatureEnvelope | undefined;
+    let signatureSuite = "unsigned";
+
+    if (keys.ed25519PrivateKeyPem && keys.mlDsaPrivateKeyPem) {
+      signatureEnvelope = signHybrid(
+        "proofpack",
+        packageHash,
+        {
+          classicalPrivateKeyPem: keys.ed25519PrivateKeyPem,
+          postQuantumPrivateKeyPem: keys.mlDsaPrivateKeyPem,
+        },
+        keys.keyId
+      );
+      signatureSuite = "hybrid-ed25519-ml-dsa-65";
+    } else if (keys.mlDsaPrivateKeyPem) {
+      signatureEnvelope = signDetachedEnvelope(
+        "proofpack",
+        packageHash,
+        keys.mlDsaPrivateKeyPem,
+        keys.keyId,
+        "ml-dsa-65"
+      );
+      signatureSuite = "ml-dsa-65";
+    }
+
+    if (keys.slhDsaPrivateKeyPem) {
+      archiveSeal = signArchiveSeal(packageHash, keys.slhDsaPrivateKeyPem, keys.keyId);
+      if (signatureSuite === "unsigned") {
+        signatureSuite = "slh-dsa-sha2-128s";
+      }
+    }
+
+    const serializedSignature = signatureEnvelope
+      ? JSON.stringify({ signatureEnvelope, ...(archiveSeal ? { archiveSeal } : {}) })
+      : archiveSeal
+        ? JSON.stringify({ archiveSeal })
+        : undefined;
+
     // 8. Create Proof Package Record
     const proofPackage = await this.prisma.proofPackage.create({
       data: {
@@ -111,6 +176,7 @@ export class ProofPackageOrchestrator {
         narrative,
         completenessScore: new Prisma.Decimal(completenessScore),
         packageHash,
+        ...(serializedSignature ? { signature: serializedSignature } : {}),
         status: "finalized",
         finalizedAt: new Date(),
         scope: "run",
@@ -119,7 +185,11 @@ export class ProofPackageOrchestrator {
       },
     });
 
-    logInfo(`Finalized proof package ${proofPackage.id}`, { tenantId, packageHash });
+    logInfo(`Finalized proof package ${proofPackage.id}`, {
+      tenantId,
+      packageHash,
+      signatureSuite,
+    });
 
     return {
       id: proofPackage.id,
@@ -127,6 +197,9 @@ export class ProofPackageOrchestrator {
       completenessScore,
       packageHash,
       evidenceCount: evidenceIds.length,
+      signatureSuite,
+      ...(signatureEnvelope ? { signatureEnvelope } : {}),
+      ...(archiveSeal ? { archiveSeal } : {}),
     };
   }
 
