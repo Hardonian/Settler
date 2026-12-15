@@ -9,10 +9,27 @@
 import zlib from "node:zlib";
 import crypto from "node:crypto";
 import { canonicalJson, canonicalSha256 } from "../canonical-json.js";
+import {
+  signArchiveSeal,
+  signDetachedEnvelope,
+  signHybrid,
+  type PqcArchiveSealAlgorithm,
+} from "../pqc.js";
 
 export interface AirGappedTarballEntry {
   name: string;
   content: string | Buffer;
+}
+
+export interface AirGappedSigningKeys {
+  keyId: string;
+  ed25519PrivateKeyPem?: string;
+  ed25519PublicKeyPem?: string;
+  mlDsaPrivateKeyPem?: string;
+  mlDsaPublicKeyPem?: string;
+  slhDsaPrivateKeyPem?: string;
+  slhDsaPublicKeyPem?: string;
+  slhDsaAlgorithm?: PqcArchiveSealAlgorithm;
 }
 
 export interface AirGappedBundleInput {
@@ -24,6 +41,8 @@ export interface AirGappedBundleInput {
   inputHash?: string;
   policyHash?: string;
   signature?: string;
+  /** Real signing keys for hybrid Ed25519 + ML-DSA-65 and/or SLH-DSA archive seals */
+  signingKeys?: AirGappedSigningKeys;
   trace?: Array<{
     stepId: string;
     transition: string;
@@ -188,8 +207,50 @@ function verify() {
   }
   console.log('  \\x1b[32m✓ Non-inclusion paths terminate at depth-canonical empty nodes\\x1b[0m');
 
-  // 4. Optional Ed25519 Signature Verification
-  if (manifest.public_key_pem && manifest.ed25519_signature_hex) {
+  // 4. Cryptographic & Post-Quantum Attestation Verification (Ed25519 / ML-DSA-65 / Hybrid / SLH-DSA)
+  function domainPayload(domain, msg, signedAtIso) {
+    return Buffer.concat([
+      Buffer.from('settler:sig:v1:' + domain + '\\0', 'utf8'),
+      Buffer.from(msg + ':' + signedAtIso, 'utf8'),
+    ]);
+  }
+
+  if (manifest.pqc_attestation) {
+    const att = manifest.pqc_attestation;
+    const env = att.envelope;
+    console.log('\\n[Step 4] Verifying Post-Quantum Attestation (' + env.algorithm + ')...');
+    if (env.algorithm === 'hybrid-ed25519-ml-dsa-65') {
+      const classicalOk = crypto.verify(
+        null,
+        domainPayload(env.domain + ':classical', manifest.merkle_root, env.signedAtIso),
+        att.classical_public_key_pem,
+        Buffer.from(env.classicalSignatureHex, 'hex')
+      );
+      const pqcOk = crypto.verify(
+        null,
+        domainPayload(env.domain + ':pqc', manifest.merkle_root, env.signedAtIso),
+        att.post_quantum_public_key_pem,
+        Buffer.from(env.postQuantumSignatureHex, 'hex')
+      );
+      if (!classicalOk || !pqcOk) {
+        console.error('\\x1b[31m[FAIL] Hybrid attestation failed (ed25519=' + classicalOk + ', ml-dsa-65=' + pqcOk + ')\\x1b[0m');
+        process.exit(1);
+      }
+      console.log('  \\x1b[32m✓ Hybrid Ed25519 + ML-DSA-65 (FIPS 204) composite attestation verified\\x1b[0m');
+    } else {
+      const ok = crypto.verify(
+        null,
+        domainPayload(env.domain, manifest.merkle_root, env.signedAtIso),
+        att.public_key_pem,
+        Buffer.from(env.signatureHex, 'hex')
+      );
+      if (!ok) {
+        console.error('\\x1b[31m[FAIL] ' + env.algorithm + ' signature verification failed\\x1b[0m');
+        process.exit(1);
+      }
+      console.log('  \\x1b[32m✓ ' + env.algorithm + ' signature verified\\x1b[0m');
+    }
+  } else if (manifest.public_key_pem && manifest.ed25519_signature_hex) {
     console.log('\\n[Step 4] Verifying Ed25519 Hardware/Enclave Signature...');
     const sigOk = crypto.verify(
       null,
@@ -202,6 +263,22 @@ function verify() {
       process.exit(1);
     }
     console.log('  \\x1b[32m✓ Ed25519 signature verified against embedded public key\\x1b[0m');
+  }
+
+  if (manifest.archive_seal) {
+    const seal = manifest.archive_seal;
+    console.log('\\n[Step 5] Verifying Stateless Hash-Based Archive Seal (' + seal.envelope.algorithm + ')...');
+    const sealOk = crypto.verify(
+      null,
+      domainPayload('archive-seal', manifest.merkle_root, seal.envelope.signedAtIso),
+      seal.public_key_pem,
+      Buffer.from(seal.envelope.signatureHex, 'hex')
+    );
+    if (!sealOk) {
+      console.error('\\x1b[31m[FAIL] SLH-DSA archive seal verification failed\\x1b[0m');
+      process.exit(1);
+    }
+    console.log('  \\x1b[32m✓ SLH-DSA (FIPS 205) hash-based archive seal verified\\x1b[0m');
   }
 
   console.log('\\n\\x1b[32m===============================================================\\x1b[0m');
@@ -290,8 +367,83 @@ export function buildAirGappedProofpackTarball(input: AirGappedBundleInput): {
       .update(input.executionId + timestamp)
       .digest("hex");
 
-  const manifest = {
-    schema_version: "2026-03-13",
+  const signingKeys = input.signingKeys;
+  let pqcAttestation: Record<string, unknown> | undefined;
+  let archiveSeal: Record<string, unknown> | undefined;
+  let signatureSuite = "unsigned";
+
+  if (
+    signingKeys?.ed25519PrivateKeyPem &&
+    signingKeys?.ed25519PublicKeyPem &&
+    signingKeys?.mlDsaPrivateKeyPem &&
+    signingKeys?.mlDsaPublicKeyPem
+  ) {
+    const envelope = signHybrid(
+      "airgapped-proofpack",
+      rootHash,
+      {
+        classicalPrivateKeyPem: signingKeys.ed25519PrivateKeyPem,
+        postQuantumPrivateKeyPem: signingKeys.mlDsaPrivateKeyPem,
+      },
+      signingKeys.keyId,
+      timestamp
+    );
+    pqcAttestation = {
+      envelope,
+      classical_public_key_pem: signingKeys.ed25519PublicKeyPem,
+      post_quantum_public_key_pem: signingKeys.mlDsaPublicKeyPem,
+    };
+    signatureSuite = "hybrid-ed25519-ml-dsa-65";
+  } else if (signingKeys?.mlDsaPrivateKeyPem && signingKeys?.mlDsaPublicKeyPem) {
+    const envelope = signDetachedEnvelope(
+      "airgapped-proofpack",
+      rootHash,
+      signingKeys.mlDsaPrivateKeyPem,
+      signingKeys.keyId,
+      "ml-dsa-65",
+      timestamp
+    );
+    pqcAttestation = {
+      envelope,
+      public_key_pem: signingKeys.mlDsaPublicKeyPem,
+    };
+    signatureSuite = "ml-dsa-65";
+  } else if (signingKeys?.ed25519PrivateKeyPem && signingKeys?.ed25519PublicKeyPem) {
+    const envelope = signDetachedEnvelope(
+      "airgapped-proofpack",
+      rootHash,
+      signingKeys.ed25519PrivateKeyPem,
+      signingKeys.keyId,
+      "ed25519",
+      timestamp
+    );
+    pqcAttestation = {
+      envelope,
+      public_key_pem: signingKeys.ed25519PublicKeyPem,
+    };
+    signatureSuite = "ed25519";
+  }
+
+  if (signingKeys?.slhDsaPrivateKeyPem && signingKeys?.slhDsaPublicKeyPem) {
+    const sealAlg = signingKeys.slhDsaAlgorithm ?? "slh-dsa-sha2-128s";
+    const sealEnvelope = signArchiveSeal(
+      rootHash,
+      signingKeys.slhDsaPrivateKeyPem,
+      signingKeys.keyId,
+      sealAlg,
+      timestamp
+    );
+    archiveSeal = {
+      envelope: sealEnvelope,
+      public_key_pem: signingKeys.slhDsaPublicKeyPem,
+    };
+    if (signatureSuite === "unsigned") {
+      signatureSuite = sealAlg;
+    }
+  }
+
+  const manifest: Record<string, unknown> = {
+    schema_version: pqcAttestation || archiveSeal ? "2026-12-14-pqc" : "2026-03-13",
     execution_id: input.executionId,
     tenant_id: input.tenantId || "default",
     timestamp,
@@ -299,7 +451,10 @@ export function buildAirGappedProofpackTarball(input: AirGappedBundleInput): {
     workflow_hash: input.workflowHash || canonicalSha256(input.executionId),
     input_hash: input.inputHash || canonicalSha256(input.metadata || {}),
     policy_hash: input.policyHash || "pt_system_immutable_policy_v1",
-    signature: input.signature || `sig_ed25519_${rootHash.slice(0, 32)}`,
+    signature_suite: input.signature && signatureSuite === "unsigned" ? "external" : signatureSuite,
+    ...(input.signature ? { signature: input.signature } : {}),
+    ...(pqcAttestation ? { pqc_attestation: pqcAttestation } : {}),
+    ...(archiveSeal ? { archive_seal: archiveSeal } : {}),
     replay_equivalence: true,
     deterministic_score: 1.0,
     metadata: input.metadata || {},

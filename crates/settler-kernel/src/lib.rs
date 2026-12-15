@@ -5,9 +5,14 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 pub mod chaos;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod plugin_runtime;
+pub mod pqc;
 pub mod smt;
 pub mod streaming;
 pub use chaos::{run_chaos_fuzz, ChaosFuzzReport, ChaosRng};
+pub use pqc::{
+    hash_bytes_with_alg, verify_pqc_request, verify_pqc_signature_bytes, HashAlgorithm,
+    PqcAlgorithm, PqcAttestation, PqcVerificationRequest, PqcVerificationResult,
+};
 pub use smt::{
     compress_smt_proof, expand_smt_proof, get_empty_hashes, hash_empty_leaf, hash_leaf, hash_nodes,
     verify_compact_smt_proof, verify_smt_proof, CompactSmtProof, SmtProof, SmtVerificationResult,
@@ -15,6 +20,7 @@ pub use smt::{
 };
 
 pub const SCHEMA_VERSION: &str = "v1";
+pub const SCHEMA_VERSION_V2: &str = "v2";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -89,6 +95,9 @@ pub struct ManifestFile {
     pub path: String,
     pub sha256: String,
     pub role: String,
+    /// Optional crypto-agile digest (SHA-384 / SHA-512) used by v2 manifests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -100,6 +109,15 @@ pub struct EvidenceManifest {
     pub kernel_version: String,
     pub deterministic_statement: String,
     pub schema_version: String,
+    /// Crypto-agile digest algorithm (`sha256` default for v1; `sha384`/`sha512` for v2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hash_algorithm: Option<HashAlgorithm>,
+    /// Optional signature suite identifier (e.g. `"ml-dsa-65"`, `"slh-dsa-sha2-128s"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature_suite: Option<String>,
+    /// Optional post-quantum attestation sealing the canonical manifest body.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pqc_attestation: Option<PqcAttestation>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -468,6 +486,24 @@ fn build_variance(
     Ok(variance)
 }
 
+fn hash_json_with_alg<T: Serialize>(
+    value: &T,
+    algorithm: HashAlgorithm,
+) -> Result<String, serde_json::Error> {
+    let bytes = canonical_json_bytes(value)?;
+    Ok(hash_bytes_with_alg(&bytes, algorithm))
+}
+
+/// Computes the deterministic canonical signing payload for an EvidenceManifest
+/// (excludes `pqc_attestation` itself so the signature commits to all manifest fields).
+pub fn canonical_manifest_signing_payload(
+    manifest: &EvidenceManifest,
+) -> Result<Vec<u8>, serde_json::Error> {
+    let mut unsigned = manifest.clone();
+    unsigned.pqc_attestation = None;
+    canonical_json_bytes(&unsigned)
+}
+
 pub fn compute_manifest(
     records_left: &[NormalizedRecord],
     records_right: &[NormalizedRecord],
@@ -491,21 +527,25 @@ pub fn compute_manifest(
             path: "records-left.json".to_string(),
             sha256: left_hash,
             role: "input".to_string(),
+            digest: None,
         },
         ManifestFile {
             path: "records-right.json".to_string(),
             sha256: right_hash,
             role: "input".to_string(),
+            digest: None,
         },
         ManifestFile {
             path: "ruleset.json".to_string(),
             sha256: ruleset_hash.clone(),
             role: "ruleset".to_string(),
+            digest: None,
         },
         ManifestFile {
             path: "variance-report.json".to_string(),
             sha256: report_hash,
             role: "output".to_string(),
+            digest: None,
         },
     ];
 
@@ -517,18 +557,96 @@ pub fn compute_manifest(
         kernel_version: env!("CARGO_PKG_VERSION").to_string(),
         deterministic_statement: "Deterministic outputs use stable ordering, explicit rounding modes, and explicit timezone handling. This surfaces discrepancies rather than fixing them.".to_string(),
         schema_version: SCHEMA_VERSION.to_string(),
+        hash_algorithm: None,
+        signature_suite: None,
+        pqc_attestation: None,
+    })
+}
+
+/// Computes a crypto-agile v2 EvidenceManifest using SHA-256, SHA-384, or SHA-512 digests.
+pub fn compute_manifest_v2(
+    records_left: &[NormalizedRecord],
+    records_right: &[NormalizedRecord],
+    ruleset: &Ruleset,
+    variance_report: &VarianceReport,
+    hash_algorithm: HashAlgorithm,
+) -> Result<EvidenceManifest, serde_json::Error> {
+    let left_canonical = canonicalize_records(records_left.to_vec());
+    let right_canonical = canonicalize_records(records_right.to_vec());
+
+    let left_sha256 = hash_json(&left_canonical)?;
+    let right_sha256 = hash_json(&right_canonical)?;
+    let ruleset_sha256 = hash_json(ruleset)?;
+    let report_sha256 = hash_json(variance_report)?;
+
+    let left_digest = hash_json_with_alg(&left_canonical, hash_algorithm)?;
+    let right_digest = hash_json_with_alg(&right_canonical, hash_algorithm)?;
+    let ruleset_digest = hash_json_with_alg(ruleset, hash_algorithm)?;
+    let report_digest = hash_json_with_alg(variance_report, hash_algorithm)?;
+
+    let mut input_hashes = BTreeMap::new();
+    input_hashes.insert("records_left".to_string(), left_digest.clone());
+    input_hashes.insert("records_right".to_string(), right_digest.clone());
+
+    let mut output_hashes = BTreeMap::new();
+    output_hashes.insert("variance_report".to_string(), report_digest.clone());
+
+    let files = vec![
+        ManifestFile {
+            path: "records-left.json".to_string(),
+            sha256: left_sha256,
+            role: "input".to_string(),
+            digest: Some(left_digest),
+        },
+        ManifestFile {
+            path: "records-right.json".to_string(),
+            sha256: right_sha256,
+            role: "input".to_string(),
+            digest: Some(right_digest),
+        },
+        ManifestFile {
+            path: "ruleset.json".to_string(),
+            sha256: ruleset_sha256,
+            role: "ruleset".to_string(),
+            digest: Some(ruleset_digest.clone()),
+        },
+        ManifestFile {
+            path: "variance-report.json".to_string(),
+            sha256: report_sha256,
+            role: "output".to_string(),
+            digest: Some(report_digest),
+        },
+    ];
+
+    Ok(EvidenceManifest {
+        input_hashes,
+        ruleset_hash: ruleset_digest,
+        output_hashes,
+        files,
+        kernel_version: env!("CARGO_PKG_VERSION").to_string(),
+        deterministic_statement: "Deterministic outputs use stable ordering, explicit rounding modes, and explicit timezone handling. This surfaces discrepancies rather than fixing them.".to_string(),
+        schema_version: SCHEMA_VERSION_V2.to_string(),
+        hash_algorithm: Some(hash_algorithm),
+        signature_suite: None,
+        pqc_attestation: None,
     })
 }
 
 pub fn verify_manifest(manifest: &EvidenceManifest, files: &[NamedFile]) -> VerificationResult {
     let mut mismatches = Vec::new();
-    let mut file_map: HashMap<String, String> = HashMap::new();
+    let hash_algorithm = manifest.hash_algorithm.unwrap_or(HashAlgorithm::Sha256);
+    let mut sha256_map: HashMap<String, String> = HashMap::new();
+    let mut agile_map: HashMap<String, String> = HashMap::new();
 
     for file in files {
-        file_map.insert(file.path.clone(), hash_bytes(&file.bytes));
+        sha256_map.insert(file.path.clone(), hash_bytes(&file.bytes));
+        agile_map.insert(
+            file.path.clone(),
+            hash_bytes_with_alg(&file.bytes, hash_algorithm),
+        );
     }
 
-    if manifest.schema_version != SCHEMA_VERSION {
+    if manifest.schema_version != SCHEMA_VERSION && manifest.schema_version != SCHEMA_VERSION_V2 {
         mismatches.push(VerificationMismatch {
             path: "manifest.json".to_string(),
             expected: Some(SCHEMA_VERSION.to_string()),
@@ -538,7 +656,7 @@ pub fn verify_manifest(manifest: &EvidenceManifest, files: &[NamedFile]) -> Veri
     }
 
     for entry in &manifest.files {
-        match file_map.get(&entry.path) {
+        match sha256_map.get(&entry.path) {
             Some(actual) if actual == &entry.sha256 => {}
             Some(actual) => mismatches.push(VerificationMismatch {
                 path: entry.path.clone(),
@@ -553,6 +671,19 @@ pub fn verify_manifest(manifest: &EvidenceManifest, files: &[NamedFile]) -> Veri
                 reason: "Missing file".to_string(),
             }),
         }
+
+        if let Some(expected_digest) = &entry.digest {
+            if let Some(actual_digest) = agile_map.get(&entry.path) {
+                if actual_digest != expected_digest {
+                    mismatches.push(VerificationMismatch {
+                        path: entry.path.clone(),
+                        expected: Some(expected_digest.clone()),
+                        actual: Some(actual_digest.clone()),
+                        reason: format!("Crypto-agile {} digest mismatch", hash_algorithm.as_str()),
+                    });
+                }
+            }
+        }
     }
 
     let declared_paths: HashSet<String> = manifest
@@ -560,14 +691,48 @@ pub fn verify_manifest(manifest: &EvidenceManifest, files: &[NamedFile]) -> Veri
         .iter()
         .map(|file| file.path.clone())
         .collect();
-    for path in file_map.keys() {
+    for path in sha256_map.keys() {
         if !declared_paths.contains(path) {
             mismatches.push(VerificationMismatch {
                 path: path.clone(),
                 expected: None,
-                actual: file_map.get(path).cloned(),
+                actual: sha256_map.get(path).cloned(),
                 reason: "Unexpected file".to_string(),
             });
+        }
+    }
+
+    if let Some(attestation) = &manifest.pqc_attestation {
+        match canonical_manifest_signing_payload(manifest) {
+            Ok(payload) => {
+                let req = PqcVerificationRequest {
+                    algorithm: attestation.algorithm,
+                    public_key_hex: attestation.public_key_hex.clone(),
+                    signature_hex: attestation.signature_hex.clone(),
+                    message: None,
+                    message_hex: Some(hex::encode(payload)),
+                    context: attestation.context.clone(),
+                };
+                let pqc_res = verify_pqc_request(&req);
+                if !pqc_res.valid {
+                    mismatches.push(VerificationMismatch {
+                        path: "manifest.json#pqc_attestation".to_string(),
+                        expected: Some(attestation.algorithm.as_str().to_string()),
+                        actual: Some("invalid_signature".to_string()),
+                        reason: pqc_res.error.unwrap_or_else(|| {
+                            "Post-quantum attestation verification failed".to_string()
+                        }),
+                    });
+                }
+            }
+            Err(err) => {
+                mismatches.push(VerificationMismatch {
+                    path: "manifest.json#pqc_attestation".to_string(),
+                    expected: Some("canonical_json".to_string()),
+                    actual: None,
+                    reason: format!("Failed to serialize manifest for PQC verification: {err}"),
+                });
+            }
         }
     }
 

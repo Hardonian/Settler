@@ -143,4 +143,43 @@ describe("Enterprise SSO SAML 2.0 / OIDC Session Normalizer (#89)", () => {
     expect(session.idpProvider).toBe("azure_ad");
     expect(session.merkleLeafHash).toMatch(/^[0-9a-f]{64}$/);
   });
+
+  it("accepts post-quantum OIDC algorithms (ML-DSA-65) and enforces requirePostQuantum policy", () => {
+    const claims: OidcIdTokenClaims = {
+      iss: config.expectedIssuer,
+      sub: "okta_sub_pqc_01",
+      aud: config.expectedAudience,
+      exp: nowSec + 3600,
+      iat: nowSec - 30,
+      email: "ciso@enterprise.com",
+      name: "PQC Operator",
+      groups: ["Settler-Admins"],
+      tenant_id: tenantId,
+    };
+
+    const pqcConfig: SSOValidationConfig = {
+      ...config,
+      requirePostQuantum: true,
+    };
+
+    const session = EnterpriseSSONormalizer.normalizeOidcToken(
+      tenantId,
+      claims,
+      { alg: "ML-DSA-65" },
+      pqcConfig,
+      "okta"
+    );
+    expect(session.quantumSafe).toBe(true);
+    expect(session.signatureAlgorithm).toBe("ML-DSA-65");
+
+    expect(() =>
+      EnterpriseSSONormalizer.normalizeOidcToken(
+        tenantId,
+        claims,
+        { alg: "RS256" },
+        pqcConfig,
+        "okta"
+      )
+    ).toThrow(/Post-quantum SSO signing algorithm required/);
+  });
 });

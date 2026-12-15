@@ -220,6 +220,7 @@ async function validateJWT(req: AuthRequest, token: string): Promise<void> {
 
   try {
     const decoded = jwt.verify(token, config.jwt.secret, {
+      algorithms: ["HS512", "HS384", "HS256"],
       issuer: "settler-api",
       audience: "settler-client",
     }) as { userId: string; tenantId?: string; type?: string };

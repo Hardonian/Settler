@@ -34,7 +34,37 @@ export interface AuthContext {
 export class ZeroTrustAuth {
   private static readonly ACCESS_TOKEN_TTL = 15 * 60; // 15 minutes
   private static readonly REFRESH_TOKEN_TTL = 7 * 24 * 60 * 60; // 7 days
-  private static readonly JWT_ALGORITHM = "HS256";
+  /** Symmetric HMAC-SHA512 provides 256-bit post-quantum authentication security */
+  private static readonly JWT_ALGORITHM: jwt.Algorithm = "HS512";
+  private static readonly ALLOWED_VERIFY_ALGORITHMS: jwt.Algorithm[] = ["HS512", "HS384", "HS256"];
+
+  private static resolveSigningKeyId(): string {
+    return process.env.JWT_SIGNING_KEY_ID || "v1";
+  }
+
+  private static resolveVerificationSecret(token: string, fallbackSecret: string): string {
+    const rawKeyring = process.env.JWT_SIGNING_KEYS_JSON;
+    if (!rawKeyring) {
+      return fallbackSecret;
+    }
+
+    try {
+      const complete = jwt.decode(token, { complete: true }) as {
+        header?: { kid?: string };
+      } | null;
+      const kid = complete?.header?.kid;
+      if (kid) {
+        const keyring = JSON.parse(rawKeyring) as Record<string, string>;
+        if (typeof keyring[kid] === "string" && keyring[kid].length >= 32) {
+          return keyring[kid];
+        }
+      }
+    } catch {
+      // Fall back to configured secret
+    }
+
+    return fallbackSecret;
+  }
 
   /**
    * Generate short-lived access token (15 minutes)
@@ -60,6 +90,7 @@ export class ZeroTrustAuth {
 
     return jwt.sign(payload, config.jwt.secret, {
       algorithm: this.JWT_ALGORITHM,
+      keyid: this.resolveSigningKeyId(),
       issuer: "settler-api",
       audience: "settler-client",
     });
@@ -89,6 +120,7 @@ export class ZeroTrustAuth {
 
     return jwt.sign(payload, config.jwt.refreshSecret, {
       algorithm: this.JWT_ALGORITHM,
+      keyid: this.resolveSigningKeyId(),
       issuer: "settler-api",
       audience: "settler-client",
     });
@@ -103,8 +135,9 @@ export class ZeroTrustAuth {
     }
 
     try {
-      const decoded = jwt.verify(token, config.jwt.secret, {
-        algorithms: [this.JWT_ALGORITHM],
+      const verificationSecret = this.resolveVerificationSecret(token, config.jwt.secret);
+      const decoded = jwt.verify(token, verificationSecret, {
+        algorithms: this.ALLOWED_VERIFY_ALGORITHMS,
         issuer: "settler-api",
         audience: "settler-client",
       }) as TokenPayload;
@@ -137,8 +170,9 @@ export class ZeroTrustAuth {
     }
 
     try {
-      const decoded = jwt.verify(token, config.jwt.refreshSecret, {
-        algorithms: [this.JWT_ALGORITHM],
+      const verificationSecret = this.resolveVerificationSecret(token, config.jwt.refreshSecret);
+      const decoded = jwt.verify(token, verificationSecret, {
+        algorithms: this.ALLOWED_VERIFY_ALGORITHMS,
         issuer: "settler-api",
         audience: "settler-client",
       }) as TokenPayload;

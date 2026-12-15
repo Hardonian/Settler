@@ -8,12 +8,18 @@
  * with integrity verification and completeness assessment.
  */
 
-import { canonicalSha256 } from "../canonical-json.js";
+import { canonicalHash, canonicalSha256, type CanonicalHashAlgorithm } from "../canonical-json.js";
 import type {
   EvidenceArtifact,
   EvidenceArtifactType,
   ProofCompletenessModel,
 } from "../evidence/index.js";
+import {
+  verifyArchiveSeal,
+  verifyDetachedSignatureEnvelope,
+  type DetachedSignatureEnvelope,
+  type HybridPublicKeyBundle,
+} from "../pqc.js";
 
 export type ProofPackageType =
   | "run_summary"
@@ -46,6 +52,9 @@ export interface ProofPackage {
   completeness: ProofCompletenessModel;
   packageHash: string;
   signature?: string;
+  signatureEnvelope?: DetachedSignatureEnvelope;
+  archiveSeal?: DetachedSignatureEnvelope;
+  hashAlgorithm?: CanonicalHashAlgorithm;
   attested: boolean;
   attestations: ProofAttestation[];
   status: ProofPackageStatus;
@@ -110,14 +119,15 @@ export function generatePackageKey(
 export function computePackageHash(
   evidenceIds: string[],
   packageType: ProofPackageType,
-  scopeIds: string[]
+  scopeIds: string[],
+  algorithm: CanonicalHashAlgorithm = "sha256"
 ): string {
   const payload = {
     evidenceIds: [...evidenceIds].sort(),
     packageType,
     scopeIds: [...scopeIds].sort(),
   };
-  return canonicalSha256(payload);
+  return algorithm === "sha256" ? canonicalSha256(payload) : canonicalHash(payload, algorithm);
 }
 
 /**
@@ -285,6 +295,8 @@ export interface ProofPackageExport {
     narrative?: string;
     packageHash: string;
     signature?: string;
+    signatureEnvelope?: DetachedSignatureEnvelope;
+    archiveSeal?: DetachedSignatureEnvelope;
     attestations: ProofAttestation[];
   };
   evidence: EvidenceArtifact[];
@@ -306,8 +318,10 @@ export function exportProofPackage(
     evidenceHashes[artifact.id] = artifact.payloadHash;
   }
 
+  const algorithm: CanonicalHashAlgorithm = pkg.hashAlgorithm ?? "sha256";
+
   return {
-    version: "1.0",
+    version: pkg.signatureEnvelope || pkg.archiveSeal || algorithm !== "sha256" ? "2.0" : "1.0",
     exportedAt: new Date().toISOString(),
     package: {
       id: pkg.id,
@@ -320,6 +334,8 @@ export function exportProofPackage(
       narrative: pkg.narrative,
       packageHash: pkg.packageHash,
       signature: pkg.signature,
+      ...(pkg.signatureEnvelope ? { signatureEnvelope: pkg.signatureEnvelope } : {}),
+      ...(pkg.archiveSeal ? { archiveSeal: pkg.archiveSeal } : {}),
       attestations: pkg.attestations,
     },
     evidence,
@@ -327,7 +343,7 @@ export function exportProofPackage(
     integrity: {
       packageHash: pkg.packageHash,
       evidenceHashes,
-      algorithm: "sha256",
+      algorithm,
     },
   };
 }
@@ -335,23 +351,63 @@ export function exportProofPackage(
 /**
  * Verify proof package integrity
  */
+export interface ProofIntegrityVerifyOptions {
+  /** Verifier public key (PEM string for single algorithm, or HybridPublicKeyBundle for hybrid) */
+  verifierKey?: string | HybridPublicKeyBundle;
+  /** Optional SLH-DSA public key PEM to verify long-term hash-based archiveSeal */
+  archiveSealPublicKeyPem?: string;
+  /** Fail verification if no valid cryptographic signature envelope is present */
+  requireSignature?: boolean;
+  /** Fail verification unless verified signature uses a post-quantum or hybrid scheme */
+  requirePostQuantum?: boolean;
+  /** Expected signature domain (defaults to "proofpack") */
+  signatureDomain?: string;
+}
+
 export interface ProofIntegrityResult {
   valid: boolean;
   errors: string[];
   warnings: string[];
   verifiedAt: string;
+  signatureVerified?: boolean;
+  postQuantumVerified?: boolean;
+  archiveSealVerified?: boolean;
 }
 
-export function verifyProofIntegrity(exported: ProofPackageExport): ProofIntegrityResult {
+function resolveHashAlgorithm(raw?: string): CanonicalHashAlgorithm {
+  if (raw === "sha384" || raw === "sha512") {
+    return raw;
+  }
+  return "sha256";
+}
+
+export function verifyProofIntegrity(
+  exported: ProofPackageExport,
+  options: ProofIntegrityVerifyOptions = {}
+): ProofIntegrityResult {
   const errors: string[] = [];
   const warnings: string[] = [];
+  let signatureVerified = false;
+  let postQuantumVerified = false;
+  let archiveSealVerified = false;
+
+  const hashAlgorithm = resolveHashAlgorithm(exported.integrity?.algorithm);
+  if (
+    exported.integrity?.algorithm &&
+    !["sha256", "sha384", "sha512"].includes(exported.integrity.algorithm)
+  ) {
+    errors.push(`Unsupported integrity hash algorithm: ${exported.integrity.algorithm}`);
+  }
 
   // Verify package hash
-  const computedHash = canonicalSha256({
-    evidenceIds: exported.evidence.map((e) => e.id).sort(),
-    packageType: exported.package.type,
-    scopeIds: [...exported.package.scopeIds].sort(),
-  });
+  const computedHash = canonicalHash(
+    {
+      evidenceIds: exported.evidence.map((e) => e.id).sort(),
+      packageType: exported.package.type,
+      scopeIds: [...exported.package.scopeIds].sort(),
+    },
+    hashAlgorithm
+  );
 
   if (computedHash !== exported.package.packageHash) {
     errors.push("Package hash mismatch - evidence may have been tampered with");
@@ -366,7 +422,7 @@ export function verifyProofIntegrity(exported: ProofPackageExport): ProofIntegri
 
   // Verify evidence hashes
   for (const artifact of exported.evidence) {
-    const computedArtifactHash = canonicalSha256(artifact.payload);
+    const computedArtifactHash = canonicalHash(artifact.payload, hashAlgorithm);
 
     if (computedArtifactHash !== artifact.payloadHash) {
       errors.push(`Evidence artifact ${artifact.id} hash mismatch`);
@@ -383,10 +439,61 @@ export function verifyProofIntegrity(exported: ProofPackageExport): ProofIntegri
     warnings.push(`${degradedCount} evidence artifact(s) are degraded`);
   }
 
-  // Check for unverified signatures
-  if (exported.package.signature) {
-    // Would integrate with actual signature verification
-    warnings.push("Cryptographic signature present but not verified in this check");
+  // Verify detached PQC / hybrid signature envelope if present or required
+  const domain = options.signatureDomain ?? "proofpack";
+  if (exported.package.signatureEnvelope) {
+    if (options.verifierKey) {
+      const sigResult = verifyDetachedSignatureEnvelope(
+        domain,
+        exported.package.packageHash,
+        exported.package.signatureEnvelope,
+        options.verifierKey
+      );
+      if (!sigResult.valid) {
+        errors.push(sigResult.reason ?? "Cryptographic signature envelope verification failed");
+      } else {
+        signatureVerified = true;
+        postQuantumVerified = sigResult.quantumSafe;
+        if (options.requirePostQuantum && !sigResult.quantumSafe) {
+          errors.push(
+            `Post-quantum signature required, but package was signed with classical '${sigResult.algorithm}'`
+          );
+        }
+      }
+    } else if (options.requireSignature || options.requirePostQuantum) {
+      errors.push("Signature verification required, but no verifierKey was provided");
+    } else {
+      warnings.push("Cryptographic signature envelope present but no verifierKey provided");
+    }
+  } else if (exported.package.signature) {
+    if (options.requireSignature || options.requirePostQuantum) {
+      errors.push(
+        "Legacy unverified signature string cannot satisfy cryptographic signature requirement"
+      );
+    } else {
+      warnings.push("Cryptographic signature present but not verified in this check");
+    }
+  } else if (options.requireSignature || options.requirePostQuantum) {
+    errors.push("Proof package is missing a required cryptographic signature envelope");
+  }
+
+  // Verify stateless hash-based SLH-DSA archive seal if present
+  if (exported.package.archiveSeal) {
+    if (options.archiveSealPublicKeyPem) {
+      const sealOk = verifyArchiveSeal(
+        exported.package.packageHash,
+        options.archiveSealPublicKeyPem,
+        exported.package.archiveSeal
+      );
+      if (!sealOk) {
+        errors.push("SLH-DSA post-quantum archive seal verification failed");
+      } else {
+        archiveSealVerified = true;
+        postQuantumVerified = true;
+      }
+    } else {
+      warnings.push("SLH-DSA archive seal present but no archiveSealPublicKeyPem provided");
+    }
   }
 
   return {
@@ -394,6 +501,9 @@ export function verifyProofIntegrity(exported: ProofPackageExport): ProofIntegri
     errors,
     warnings,
     verifiedAt: new Date().toISOString(),
+    signatureVerified,
+    postQuantumVerified,
+    archiveSealVerified,
   };
 }
 

@@ -13,6 +13,14 @@
 export * from "./evidence/index.js";
 export * from "./proofpack/index.js";
 export * from "./proofpack/threshold-attestation.js";
+export * from "./pqc.js";
 export * from "./audit-sampling.js";
 export * from "./compact-smt.js";
-export { canonicalJson, canonicalSha256 } from "./canonical-json.js";
+export {
+  canonicalJson,
+  canonicalHash,
+  canonicalSha256,
+  canonicalSha384,
+  canonicalSha512,
+  type CanonicalHashAlgorithm,
+} from "./canonical-json.js";

@@ -5,6 +5,14 @@ import {
   verifyProofIntegrity,
   ProofPackageExport,
 } from "./index";
+import { canonicalHash } from "../canonical-json.js";
+import {
+  generateHybridKeyPair,
+  generatePqcKeyPair,
+  signArchiveSeal,
+  signDetachedEnvelope,
+  signHybrid,
+} from "../pqc.js";
 
 describe("computePackageHash", () => {
   it("produces identical hashes regardless of when called (no timestamp dependency)", () => {
@@ -249,5 +257,104 @@ describe("verifyProofIntegrity", () => {
     expect(result.valid).toBe(true);
     expect(result.errors).toHaveLength(0);
     expect(exported.package.scopeIds).toEqual(scopeIds);
+  });
+
+  it("verifies hybrid Ed25519+ML-DSA-65 signatures, SLH-DSA archive seals, and SHA-384 commitments", () => {
+    const hybrid = generateHybridKeyPair();
+    const slh = generatePqcKeyPair("slh-dsa-sha2-128s");
+    const classicalOnly = generatePqcKeyPair("ed25519");
+
+    const scopeIds = ["run-pqc-1"];
+    const evidencePayload = { ledger: "stripe-us", amountMinorUnits: 99500 };
+    const evidenceHash = canonicalHash(evidencePayload, "sha384");
+    const packageHash = computePackageHash(
+      ["ev-1"],
+      "reconciliation_certificate",
+      scopeIds,
+      "sha384"
+    );
+
+    const signatureEnvelope = signHybrid(
+      "proofpack",
+      packageHash,
+      {
+        classicalPrivateKeyPem: hybrid.classical.privateKeyPem,
+        postQuantumPrivateKeyPem: hybrid.postQuantum.privateKeyPem,
+      },
+      "key_hybrid_cert_1"
+    );
+    const archiveSeal = signArchiveSeal(packageHash, slh.privateKeyPem, "key_slh_archive_1");
+
+    const exported = exportProofPackage(
+      {
+        id: "pkg-pqc-1",
+        tenantId: "tenant-1",
+        packageType: "reconciliation_certificate",
+        packageKey: "reconciliation_certificate::run::run-pqc-1::2026-12-14",
+        evidenceIds: ["ev-1"],
+        scopeIds,
+        summary: baseExport.package.summary,
+        completeness: baseExport.completeness,
+        packageHash,
+        hashAlgorithm: "sha384",
+        signatureEnvelope,
+        archiveSeal,
+        attested: true,
+        attestations: [],
+        status: "finalized",
+        createdAt: "2026-12-14T00:00:00Z",
+      },
+      [
+        {
+          ...baseExport.evidence[0],
+          payload: evidencePayload,
+          payloadHash: evidenceHash,
+        },
+      ],
+      baseExport.completeness
+    );
+
+    expect(exported.version).toBe("2.0");
+    expect(exported.integrity.algorithm).toBe("sha384");
+
+    const verified = verifyProofIntegrity(exported, {
+      verifierKey: {
+        algorithm: "hybrid-ed25519-ml-dsa-65",
+        classicalPublicKeyPem: hybrid.classical.publicKeyPem,
+        postQuantumPublicKeyPem: hybrid.postQuantum.publicKeyPem,
+      },
+      archiveSealPublicKeyPem: slh.publicKeyPem,
+      requireSignature: true,
+      requirePostQuantum: true,
+    });
+
+    expect(verified.valid).toBe(true);
+    expect(verified.signatureVerified).toBe(true);
+    expect(verified.postQuantumVerified).toBe(true);
+    expect(verified.archiveSealVerified).toBe(true);
+
+    // Rejects classical-only Ed25519 envelope when requirePostQuantum is true
+    const classicalExport = {
+      ...exported,
+      package: {
+        ...exported.package,
+        signatureEnvelope: signDetachedEnvelope(
+          "proofpack",
+          packageHash,
+          classicalOnly.privateKeyPem,
+          "key_ed25519_legacy",
+          "ed25519"
+        ),
+        archiveSeal: undefined,
+      },
+    };
+    const rejectedClassical = verifyProofIntegrity(classicalExport, {
+      verifierKey: classicalOnly.publicKeyPem,
+      requirePostQuantum: true,
+    });
+    expect(rejectedClassical.valid).toBe(false);
+    expect(
+      rejectedClassical.errors.some((e) => e.includes("Post-quantum signature required"))
+    ).toBe(true);
   });
 });

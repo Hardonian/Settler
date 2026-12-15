@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import crypto, { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { canonicalHash } from "./canonical-hash";
 
 export interface RecordedStep {
@@ -26,17 +26,80 @@ export interface Proofpack {
   trace: RecordedStep[];
 }
 
-export function signProofpack(pack: Omit<Proofpack, "signature">): string {
-  const key = process.env.REQUIEM_PROOF_KEY ?? "requiem-dev-key";
-  return createHash("blake2s256")
-    .update(`${canonicalHash(pack)}:${key}`)
-    .digest("hex");
+function resolveProofSigningKey(): string {
+  const configured = process.env.SETTLER_PROOF_SIGNING_KEY ?? process.env.REQUIEM_PROOF_KEY;
+  if (configured) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "SETTLER_PROOF_SIGNING_KEY (or REQUIEM_PROOF_KEY) must be configured in production; refusing insecure fallback."
+    );
+  }
+  return "requiem-dev-key";
 }
 
-export function verifyProofpack(pack: Proofpack): { valid: boolean; reason?: string } {
+/**
+ * Sign a proofpack using ML-DSA-65 (NIST FIPS 204) when SETTLER_PQC_SIGNING_KEY_PEM is configured,
+ * otherwise keyed HMAC-SHA384 (192-bit post-quantum MAC security, immune to length-extension).
+ */
+export function signProofpack(pack: Omit<Proofpack, "signature">): string {
+  const digest = canonicalHash(pack);
+  const pqcPrivateKeyPem = process.env.SETTLER_PQC_SIGNING_KEY_PEM;
+  if (pqcPrivateKeyPem) {
+    const payload = Buffer.from(`settler:cli-proofpack:v2:${digest}`, "utf8");
+    const sigHex = crypto.sign(null, payload, pqcPrivateKeyPem).toString("hex");
+    return `ml-dsa-65:${sigHex}`;
+  }
+
+  const key = resolveProofSigningKey();
+  const macHex = createHmac("sha384", key)
+    .update(`settler:cli-proofpack:v2:${digest}`, "utf8")
+    .digest("hex");
+  return `hmac-sha384:${macHex}`;
+}
+
+export function verifyProofpack(
+  pack: Proofpack,
+  options?: { pqcPublicKeyPem?: string }
+): { valid: boolean; reason?: string } {
   const { signature, ...unsigned } = pack;
-  const expected = signProofpack(unsigned);
-  if (expected !== signature) return { valid: false, reason: "signature_mismatch" };
+  const digest = canonicalHash(unsigned);
+
+  if (signature.startsWith("ml-dsa-65:")) {
+    const publicKeyPem = options?.pqcPublicKeyPem ?? process.env.SETTLER_PQC_VERIFY_KEY_PEM;
+    if (!publicKeyPem) {
+      return { valid: false, reason: "missing_pqc_public_key" };
+    }
+    try {
+      const sigHex = signature.slice("ml-dsa-65:".length);
+      const payload = Buffer.from(`settler:cli-proofpack:v2:${digest}`, "utf8");
+      const ok = crypto.verify(null, payload, publicKeyPem, Buffer.from(sigHex, "hex"));
+      if (!ok) return { valid: false, reason: "signature_mismatch" };
+    } catch {
+      return { valid: false, reason: "signature_mismatch" };
+    }
+  } else if (signature.startsWith("hmac-sha384:")) {
+    const key = resolveProofSigningKey();
+    const expected = `hmac-sha384:${createHmac("sha384", key)
+      .update(`settler:cli-proofpack:v2:${digest}`, "utf8")
+      .digest("hex")}`;
+    const expectedBuf = Buffer.from(expected, "utf8");
+    const actualBuf = Buffer.from(signature, "utf8");
+    if (expectedBuf.length !== actualBuf.length || !timingSafeEqual(expectedBuf, actualBuf)) {
+      return { valid: false, reason: "signature_mismatch" };
+    }
+  } else {
+    // Legacy blake2s256 proofpack verification (backward compatibility for pre-PQC archives)
+    const key = resolveProofSigningKey();
+    const legacyExpected = createHash("blake2s256").update(`${digest}:${key}`).digest("hex");
+    const expectedBuf = Buffer.from(legacyExpected, "utf8");
+    const actualBuf = Buffer.from(signature, "utf8");
+    if (expectedBuf.length !== actualBuf.length || !timingSafeEqual(expectedBuf, actualBuf)) {
+      return { valid: false, reason: "signature_mismatch" };
+    }
+  }
+
   const replayStateHash = canonicalHash(pack.trace.map((s) => s.stateHash));
   if (replayStateHash !== pack.workflow_hash)
     return { valid: false, reason: "workflow_hash_mismatch" };

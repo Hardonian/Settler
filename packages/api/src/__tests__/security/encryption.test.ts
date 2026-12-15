@@ -3,8 +3,14 @@
  * Tests for encryption/decryption edge cases and backward compatibility
  */
 
-import { createCipheriv, randomBytes, scryptSync } from "crypto";
-import { encrypt, decrypt } from "../../infrastructure/security/encryption";
+import { createCipheriv, generateKeyPairSync, randomBytes, scryptSync } from "crypto";
+import {
+  encrypt,
+  decrypt,
+  encryptEnvelopePqc,
+  decryptEnvelopePqc,
+  rotateEncryptedRecord,
+} from "../../infrastructure/security/encryption";
 import { SecretsManager } from "../../infrastructure/security/SecretsManager";
 import * as configModule from "../../config";
 
@@ -210,6 +216,105 @@ describe("Encryption", () => {
 
         expect(decrypted).toBe(plaintext);
       });
+    });
+  });
+
+  describe("v2 tenant-bound AAD, key rotation, and v3 ML-KEM-768 PQC envelopes", () => {
+    it("uses 12-byte GCM nonces and rejects cross-tenant ciphertext transplant", () => {
+      const ciphertext = encrypt("oauth-refresh-secret", "ENCRYPTION_KEY", {
+        tenantId: "tenant_alpha",
+        keyId: "k2026",
+        context: "stripe_oauth",
+      });
+      const parsed = JSON.parse(ciphertext);
+      expect(parsed.version).toBe(2);
+      expect(parsed.kid).toBe("k2026");
+      expect(Buffer.from(parsed.iv, "hex").length).toBe(12);
+      expect(parsed.tenantBound).toBe(true);
+
+      // Matching tenant + context succeeds
+      expect(
+        decrypt(ciphertext, "ENCRYPTION_KEY", {
+          tenantId: "tenant_alpha",
+          context: "stripe_oauth",
+        })
+      ).toBe("oauth-refresh-secret");
+
+      // Wrong tenant MUST fail GCM AAD authentication
+      expect(() =>
+        decrypt(ciphertext, "ENCRYPTION_KEY", {
+          tenantId: "tenant_beta",
+          context: "stripe_oauth",
+        })
+      ).toThrow();
+
+      // Missing tenant context MUST fail
+      expect(() => decrypt(ciphertext, "ENCRYPTION_KEY")).toThrow(/Tenant context is required/);
+    });
+
+    it("rotates ciphertext from key v1 to key v2 via keyring", () => {
+      const keyring = JSON.stringify({
+        v1: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        v2: "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+      });
+      mockSecretsManager.getSecret.mockImplementation((name: string) =>
+        name === "ENCRYPTION_KEYS_JSON" ? keyring : undefined
+      );
+
+      const original = encrypt("connector-secret", "ENCRYPTION_KEY", {
+        tenantId: "tenant_rotate",
+        keyId: "v1",
+      });
+      const rotated = rotateEncryptedRecord(original, {
+        tenantId: "tenant_rotate",
+        toKeyId: "v2",
+      });
+
+      expect(JSON.parse(rotated).kid).toBe("v2");
+      expect(decrypt(rotated, "ENCRYPTION_KEY", { tenantId: "tenant_rotate" })).toBe(
+        "connector-secret"
+      );
+    });
+
+    it("encrypts and decrypts v3 ML-KEM-768 post-quantum envelopes with tenant AAD enforcement", () => {
+      const kem = (
+        generateKeyPairSync as unknown as (
+          alg: string,
+          opts: {
+            publicKeyEncoding: { type: "spki"; format: "pem" };
+            privateKeyEncoding: { type: "pkcs8"; format: "pem" };
+          }
+        ) => { publicKey: string; privateKey: string }
+      )("ml-kem-768", {
+        publicKeyEncoding: { type: "spki", format: "pem" },
+        privateKeyEncoding: { type: "pkcs8", format: "pem" },
+      });
+
+      const envelope = encryptEnvelopePqc("quantum-safe-ledger-key", kem.publicKey, {
+        tenantId: "tenant_pqc_1",
+        keyId: "kem_2026_q4",
+        context: "erp_credentials",
+        kemAlgorithm: "ml-kem-768",
+      });
+
+      const parsed = JSON.parse(envelope);
+      expect(parsed.version).toBe(3);
+      expect(parsed.kemAlgorithm).toBe("ml-kem-768");
+
+      expect(
+        decryptEnvelopePqc(envelope, kem.privateKey, {
+          tenantId: "tenant_pqc_1",
+          context: "erp_credentials",
+        })
+      ).toBe("quantum-safe-ledger-key");
+
+      // Cross-tenant decryption MUST throw
+      expect(() =>
+        decryptEnvelopePqc(envelope, kem.privateKey, {
+          tenantId: "tenant_attacker",
+          context: "erp_credentials",
+        })
+      ).toThrow();
     });
   });
 });

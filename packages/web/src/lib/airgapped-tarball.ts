@@ -147,15 +147,65 @@ function verify() {
   }
   console.log('  \\x1b[32m✓ 256-bit Sparse Merkle Tree path matches canonical accumulator\\x1b[0m');
 
-  // 3. Verify Non-Inclusion Proofs
+  // 3. Verify Non-Inclusion Proofs (canonical sha256([0x00]) aligned with settler-kernel)
   console.log('\\n[Step 3] Verifying Non-Inclusion Boundary Termination...');
+  const canonicalEmptyLeaf = crypto.createHash('sha256').update(Buffer.from([0x00])).digest('hex');
   for (const nonProof of proofs.non_inclusion_proofs || []) {
-    if (!nonProof.terminal_empty_hash || nonProof.terminal_empty_hash.length !== 64) {
+    if (
+      !nonProof.terminal_empty_hash ||
+      nonProof.terminal_empty_hash.length !== 64 ||
+      (nonProof.scheme === 'rfc6962-smt' && nonProof.terminal_empty_hash !== canonicalEmptyLeaf)
+    ) {
       console.error('\\x1b[31m[FAIL] Non-inclusion failed to terminate at canonical empty hash\\x1b[0m');
       process.exit(1);
     }
   }
   console.log('  \\x1b[32m✓ Non-inclusion paths terminate at depth-canonical empty nodes\\x1b[0m');
+
+  // 4. Optional Post-Quantum / Hybrid Attestation Verification
+  function domainPayload(domain, msg, signedAtIso) {
+    return Buffer.concat([
+      Buffer.from('settler:sig:v1:' + domain + '\\0', 'utf8'),
+      Buffer.from(msg + ':' + signedAtIso, 'utf8'),
+    ]);
+  }
+
+  if (manifest.pqc_attestation && manifest.pqc_attestation.envelope) {
+    const att = manifest.pqc_attestation;
+    const env = att.envelope;
+    console.log('\\n[Step 4] Verifying Post-Quantum Attestation (' + env.algorithm + ')...');
+    if (env.algorithm === 'hybrid-ed25519-ml-dsa-65') {
+      const classicalOk = crypto.verify(
+        null,
+        domainPayload(env.domain + ':classical', manifest.merkle_root, env.signedAtIso),
+        att.classical_public_key_pem,
+        Buffer.from(env.classicalSignatureHex, 'hex')
+      );
+      const pqcOk = crypto.verify(
+        null,
+        domainPayload(env.domain + ':pqc', manifest.merkle_root, env.signedAtIso),
+        att.post_quantum_public_key_pem,
+        Buffer.from(env.postQuantumSignatureHex, 'hex')
+      );
+      if (!classicalOk || !pqcOk) {
+        console.error('\\x1b[31m[FAIL] Hybrid Ed25519 + ML-DSA-65 attestation verification failed\\x1b[0m');
+        process.exit(1);
+      }
+      console.log('  \\x1b[32m✓ Hybrid Ed25519 + ML-DSA-65 (FIPS 204) composite attestation verified\\x1b[0m');
+    } else {
+      const ok = crypto.verify(
+        null,
+        domainPayload(env.domain, manifest.merkle_root, env.signedAtIso),
+        att.public_key_pem,
+        Buffer.from(env.signatureHex, 'hex')
+      );
+      if (!ok) {
+        console.error('\\x1b[31m[FAIL] ' + env.algorithm + ' signature verification failed\\x1b[0m');
+        process.exit(1);
+      }
+      console.log('  \\x1b[32m✓ ' + env.algorithm + ' signature verified\\x1b[0m');
+    }
+  }
 
   console.log('\\n\\x1b[32m===============================================================\\x1b[0m');
   console.log('\\x1b[32m[AUDIT PASS] ZERO-DEFECT CRYPTOGRAPHIC ATTESTATION VERIFIED\\x1b[0m');
@@ -262,7 +312,8 @@ export function buildAirGappedProofpackTarball(input: AirGappedProofpackInput): 
     workflow_hash: workflowHash,
     input_hash: inputHash,
     policy_hash: input.policyHash || "pt_system_immutable_policy_v1",
-    signature: input.signature || `sig_ed25519_${rootHash.slice(0, 32)}`,
+    signature_suite: input.signature ? "external" : "unsigned",
+    ...(input.signature ? { signature: input.signature } : {}),
     replay_equivalence: true,
     deterministic_score: 1.0,
     metadata: input.metadata || {},
@@ -300,7 +351,7 @@ export function buildAirGappedProofpackTarball(input: AirGappedProofpackInput): 
 
   const emptyTerminalHash = crypto
     .createHash("sha256")
-    .update(Buffer.from("settler:smt:empty:node:v1"))
+    .update(Buffer.from([0x00]))
     .digest("hex");
 
   const proofs = {
@@ -310,6 +361,7 @@ export function buildAirGappedProofpackTarball(input: AirGappedProofpackInput): 
     non_inclusion_proofs: [
       {
         key: "uncommitted:discrepancy:sentinel",
+        scheme: "rfc6962-smt",
         terminal_empty_hash: emptyTerminalHash,
         verified_non_inclusion: true,
       },

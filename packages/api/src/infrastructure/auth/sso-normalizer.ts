@@ -50,6 +50,8 @@ export interface SSOValidationConfig {
   expectedAudience: string;
   expectedIssuer: string;
   allowedAlgorithms?: string[];
+  /** When true, rejects classical RSA/ECDSA assertions and requires NIST PQC (ML-DSA / SLH-DSA) */
+  requirePostQuantum?: boolean;
   domainTenantMap?: Record<string, string>; // e.g. { "acme.com": "tenant_acme" }
   clockToleranceSeconds?: number;
   signingSecret: string;
@@ -69,6 +71,8 @@ export interface NormalizedSSOSession {
   expiresAt: string;
   sessionToken: string;
   merkleLeafHash: string;
+  signatureAlgorithm?: string;
+  quantumSafe?: boolean;
 }
 
 function rfc6962LeafHash(data: string): string {
@@ -78,6 +82,14 @@ function rfc6962LeafHash(data: string): string {
 }
 
 export class EnterpriseSSONormalizer {
+  private static readonly POST_QUANTUM_ALGORITHMS = new Set([
+    "ML-DSA-44",
+    "ML-DSA-65",
+    "ML-DSA-87",
+    "SLH-DSA-SHA2-128s",
+    "SLH-DSA-SHA2-128f",
+  ]);
+
   private static readonly SECURE_ALGORITHMS = new Set([
     "RS256",
     "RS384",
@@ -85,6 +97,11 @@ export class EnterpriseSSONormalizer {
     "ES256",
     "ES384",
     "ES512",
+    "ML-DSA-44",
+    "ML-DSA-65",
+    "ML-DSA-87",
+    "SLH-DSA-SHA2-128s",
+    "SLH-DSA-SHA2-128f",
   ]);
 
   /**
@@ -114,6 +131,12 @@ export class EnterpriseSSONormalizer {
     if (!allowed.includes(header.alg)) {
       throw new Error(
         `Security violation: Unsupported JWT algorithm "${header.alg}". Must be one of ${allowed.join(", ")}`
+      );
+    }
+    const quantumSafe = EnterpriseSSONormalizer.POST_QUANTUM_ALGORITHMS.has(header.alg);
+    if (config.requirePostQuantum && !quantumSafe) {
+      throw new Error(
+        `Security violation: Post-quantum SSO signing algorithm required (ML-DSA / SLH-DSA), got classical "${header.alg}"`
       );
     }
 
@@ -207,6 +230,8 @@ export class EnterpriseSSONormalizer {
       expiresAt,
       sessionToken,
       merkleLeafHash,
+      signatureAlgorithm: header.alg,
+      quantumSafe,
     };
   }
 

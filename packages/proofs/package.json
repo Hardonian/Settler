@@ -12,7 +12,11 @@
       "default": "./dist/canonical-json.js"
     },
     "./evidence": "./dist/evidence/index.js",
-    "./proofpack": "./dist/proofpack/index.js"
+    "./proofpack": "./dist/proofpack/index.js",
+    "./pqc": {
+      "types": "./dist/pqc.d.ts",
+      "default": "./dist/pqc.js"
+    }
   },
   "scripts": {
     "build": "node ../../scripts/run-package-tsc-build.mjs",

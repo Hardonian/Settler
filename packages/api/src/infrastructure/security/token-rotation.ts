@@ -32,8 +32,9 @@ export interface RefreshTokenPayload {
  */
 export async function rotateRefreshToken(oldRefreshToken: string): Promise<TokenPair | null> {
   try {
-    // Verify and decode the old refresh token
+    // Verify and decode the old refresh token with pinned symmetric algorithms
     const decoded = jwt.verify(oldRefreshToken, config.jwt.refreshSecret || config.jwt.secret, {
+      algorithms: ["HS512", "HS384", "HS256"],
       issuer: "settler-api",
       audience: "settler-client",
     }) as RefreshTokenPayload;
@@ -100,6 +101,7 @@ export async function rotateRefreshToken(oldRefreshToken: string): Promise<Token
           ? config.jwt.accessTokenExpiry
           : "15m";
     const newAccessToken = jwt.sign({ userId: decoded.userId, type: "access" }, jwtSecret, {
+      algorithm: "HS512",
       expiresIn: accessTokenExpiry,
       issuer: "settler-api",
       audience: "settler-client",
@@ -116,6 +118,7 @@ export async function rotateRefreshToken(oldRefreshToken: string): Promise<Token
       { userId: decoded.userId, tokenId: newRefreshTokenId, type: "refresh" },
       refreshSecret,
       {
+        algorithm: "HS512",
         expiresIn: refreshTokenExpiry,
         issuer: "settler-api",
         audience: "settler-client",

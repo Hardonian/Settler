@@ -109,10 +109,14 @@ mod tests {
                 path: "data.json".to_string(),
                 sha256: hash,
                 role: "input".to_string(),
+                digest: None,
             }],
             kernel_version: "1.6.0".to_string(),
             deterministic_statement: "deterministic".to_string(),
             schema_version: "v1".to_string(),
+            hash_algorithm: None,
+            signature_suite: None,
+            pqc_attestation: None,
         };
 
         let manifest_path = temp_dir.path().join("manifest.json");
@@ -149,10 +153,14 @@ mod tests {
                 sha256: "0000000000000000000000000000000000000000000000000000000000000000"
                     .to_string(),
                 role: "input".to_string(),
+                digest: None,
             }],
             kernel_version: "1.6.0".to_string(),
             deterministic_statement: "deterministic".to_string(),
             schema_version: "v1".to_string(),
+            hash_algorithm: None,
+            signature_suite: None,
+            pqc_attestation: None,
         };
 
         let manifest_path = temp_dir.path().join("manifest.json");

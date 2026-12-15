@@ -58,10 +58,27 @@ function serializeJcs(value: unknown, ancestors: Set<object>): string {
   }
 }
 
+export type CanonicalHashAlgorithm = "sha256" | "sha384" | "sha512";
+
 export function canonicalJson(value: unknown): string {
   return serializeJcs(value, new Set());
 }
 
+export function canonicalHash(
+  value: unknown,
+  algorithm: CanonicalHashAlgorithm = "sha256"
+): string {
+  return crypto.createHash(algorithm).update(canonicalJson(value), "utf8").digest("hex");
+}
+
 export function canonicalSha256(value: unknown): string {
-  return crypto.createHash("sha256").update(canonicalJson(value), "utf8").digest("hex");
+  return canonicalHash(value, "sha256");
+}
+
+export function canonicalSha384(value: unknown): string {
+  return canonicalHash(value, "sha384");
+}
+
+export function canonicalSha512(value: unknown): string {
+  return canonicalHash(value, "sha512");
 }
