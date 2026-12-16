@@ -67,7 +67,7 @@
     "eslint-config-prettier": "^10.2.0",
     "jest": "^30.5.2",
     "ts-jest": "^29.4.14",
-    "vite": "^8.4.2",
+    "vite": "^8.3.7",
     "vitest": "^5.1.2"
   },
   "peerDependencies": {
