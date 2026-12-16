@@ -12,17 +12,17 @@
     "build": "node ../../scripts/run-package-tsc-build.mjs"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^4.0.130",
+    "@ai-sdk/openai": "^4.0.134",
     "@jobforge/errors": "workspace:*",
-    "ai": "^7.1.1"
+    "ai": "^7.1.5"
   },
   "devDependencies": {
     "@jobforge/typescript-config": "workspace:*",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9.39.4",
     "typescript": "^6.0.3",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }
 }

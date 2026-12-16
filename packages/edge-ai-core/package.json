@@ -25,25 +25,25 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^4.0.130",
-    "@types/node": "^26.6.11",
-    "ai": "^7.1.1",
+    "@ai-sdk/openai": "^4.0.134",
+    "@types/node": "^26.6.12",
+    "ai": "^7.1.5",
     "typescript": "^6.0.3",
     "uuid": "^14.0.3"
   },
   "devDependencies": {
     "@types/jest": "^30.0.0",
     "@types/uuid": "^9.0.8",
-    "@typescript-eslint/eslint-plugin": "^8.74.0",
-    "@typescript-eslint/parser": "^8.74.0",
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
+    "@typescript-eslint/parser": "^8.75.0",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9.39.4",
-    "eslint-config-prettier": "^10.1.9",
+    "eslint-config-prettier": "^10.2.0",
     "jest": "^30.5.2",
     "prettier": "^3.10.2",
     "ts-jest": "^29.4.15",
-    "tsx": "^4.23.15",
-    "vite": "^8.4.1",
+    "tsx": "^4.23.16",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
   "keywords": [
