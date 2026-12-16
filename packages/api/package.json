@@ -188,7 +188,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9.39.4",
     "eslint-config-prettier": "^10.2.0",
-    "ioredis-mock": "^8.13.1",
+    "ioredis-mock": "^9.0.0",
     "jest": "^30.5.2",
     "k6": "^0.0.0",
     "supertest": "^7.3.2",
