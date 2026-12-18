@@ -4,6 +4,7 @@ import { predictExceptionArchetype } from "./exception-intelligence-adapter";
 
 export const EXCEPTION_MODEL_CONTRACT_VERSION = "1.1.0";
 export const DEFAULT_EXCEPTION_MODEL_TIMEOUT_MS = 1000;
+export const DEFAULT_EXCEPTION_MODEL_MAX_BATCH_SIZE = 500;
 export const DEFAULT_CIRCUIT_FAILURE_THRESHOLD = 5;
 export const DEFAULT_CIRCUIT_RESET_TIMEOUT_MS = 15_000;
 
@@ -102,6 +103,8 @@ export const FeedbackMetricsResponseSchema = z.object({
   total_adjudications: z.number().int().nonnegative(),
   override_count: z.number().int().nonnegative().optional(),
   override_rate: z.number().min(0).max(1),
+  archetype_override_count: z.number().int().nonnegative().optional(),
+  archetype_override_rate: z.number().min(0).max(1).optional(),
   avg_duration_ms: z.number().nonnegative(),
   resolutions_by_code: z.record(z.string(), z.number()).optional(),
 });
@@ -166,6 +169,7 @@ export interface AdjudicationFeedbackRecord {
   prediction_trace_id?: string | null;
   model_version?: string | null;
   predicted_archetype: ExceptionArchetypeCode;
+  resolved_archetype?: ExceptionArchetypeCode | null;
   predicted_is_exception?: boolean | null;
   actual_resolution: "matched" | "manual" | "ignored" | "duplicate" | "escalated";
   resolution_code: string;
@@ -678,6 +682,13 @@ export async function predictExceptionArchetypeWithModel(
   }
 }
 
+function resolveEnvMaxBatchSize(): number {
+  const raw = process.env.SETTLER_MAX_BATCH_SIZE;
+  if (!raw) return DEFAULT_EXCEPTION_MODEL_MAX_BATCH_SIZE;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_EXCEPTION_MODEL_MAX_BATCH_SIZE;
+}
+
 export async function predictBatchWithModel(
   tenantId: string,
   items: PredictBatchItemArgs[],
@@ -692,25 +703,48 @@ export async function predictBatchWithModel(
     return items.map((item) => buildDeterministicFallback(item, "model_url_unset"));
   }
 
-  try {
-    const normalizedTenantId = requireTenantId(tenantId);
-    const batchRes = await client.predictBatch({
-      tenant_id: normalizedTenantId,
-      records: items.map((item) => toFeatureRecord({ ...item, tenantId: normalizedTenantId })),
-    });
+  const maxBatchSize = resolveEnvMaxBatchSize();
+  const normalizedTenantId = (() => {
+    try {
+      return requireTenantId(tenantId);
+    } catch {
+      return null;
+    }
+  })();
 
-    return items.map((item, idx) => {
-      const prediction = batchRes.predictions[idx];
-      if (!prediction) {
-        return buildDeterministicFallback(item, "missing_batch_prediction");
-      }
-      return mapMlPrediction(item, prediction);
-    });
-  } catch (error) {
-    const reason =
-      error instanceof CircuitOpenError ? "circuit_open" : "batch_service_unavailable_or_timeout";
-    return items.map((item) => buildDeterministicFallback(item, reason));
+  if (!normalizedTenantId) {
+    return items.map((item) =>
+      buildDeterministicFallback(item, "batch_service_unavailable_or_timeout")
+    );
   }
+
+  const results: ExceptionModelPrediction[] = [];
+  for (let start = 0; start < items.length; start += maxBatchSize) {
+    const chunk = items.slice(start, start + maxBatchSize);
+    try {
+      const batchRes = await client.predictBatch({
+        tenant_id: normalizedTenantId,
+        records: chunk.map((item) => toFeatureRecord({ ...item, tenantId: normalizedTenantId })),
+      });
+
+      chunk.forEach((item, idx) => {
+        const prediction = batchRes.predictions[idx];
+        if (!prediction) {
+          results.push(buildDeterministicFallback(item, "missing_batch_prediction"));
+        } else {
+          results.push(mapMlPrediction(item, prediction));
+        }
+      });
+    } catch (error) {
+      const reason =
+        error instanceof CircuitOpenError ? "circuit_open" : "batch_service_unavailable_or_timeout";
+      chunk.forEach((item) => {
+        results.push(buildDeterministicFallback(item, reason));
+      });
+    }
+  }
+
+  return results;
 }
 
 export async function explainExceptionWithModel(
