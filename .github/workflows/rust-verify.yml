@@ -50,16 +50,16 @@ jobs:
             ${{ runner.os }}-cargo-
 
       - name: Install cargo-deny
-        run: cargo install cargo-deny --locked --force --version 0.20.2
+        run: cargo install cargo-deny --locked --version 0.20.2
 
       - name: Install cargo-audit
-        run: cargo install cargo-audit --locked --force
+        run: cargo install cargo-audit --locked --version 0.22.2
 
       - name: Rust fmt
         run: cargo fmt --all -- --check
 
       - name: Rust clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: Cargo deny (advisories, bans, licenses, sources)
         run: cargo deny check
@@ -68,14 +68,14 @@ jobs:
         run: cargo audit --deny warnings
 
       - name: Rust tests
-        run: cargo test --workspace --all-features
+        run: cargo test --workspace --all-features --locked
 
       - name: Build wasm verifier
-        run: cargo build -p settler-verify-wasm --target wasm32-unknown-unknown --all-features
+        run: cargo build -p settler-verify-wasm --target wasm32-unknown-unknown --all-features --locked
 
       - name: Verify wasm PQC export symbols
         run: |
-          cargo build -p settler-verify-wasm --target wasm32-unknown-unknown --release
+          cargo build -p settler-verify-wasm --target wasm32-unknown-unknown --release --locked
           node -e '
             const fs = require("fs");
             const wasm = fs.readFileSync("target/wasm32-unknown-unknown/release/settler_verify_wasm.wasm");
@@ -91,7 +91,7 @@ jobs:
           '
 
       - name: Build all targets
-        run: cargo build --workspace --all-targets --all-features
+        run: cargo build --workspace --all-targets --all-features --locked
 
   cargo-outdated:
     name: Check for Outdated Dependencies

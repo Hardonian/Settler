@@ -30,6 +30,7 @@ run("cargo", [
   "--target",
   "wasm32-unknown-unknown",
   "--release",
+  "--locked",
 ]);
 
 if (!fs.existsSync(WASM_BIN)) {
