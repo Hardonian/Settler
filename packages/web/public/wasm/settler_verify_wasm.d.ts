@@ -1,21 +1,27 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export function verify_compact_smt(compact_proof_json: string): string;
+
 export function verify_manifest(manifest_json: string, files_json: string): string;
+
+export function verify_pqc_signature(request_json: string): string;
 
 export function verify_smt(proof_json: string): string;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
-  readonly memory: WebAssembly.Memory;
-  readonly verify_manifest: (a: number, b: number, c: number, d: number) => [number, number];
-  readonly verify_smt: (a: number, b: number) => [number, number];
-  readonly __wbindgen_externrefs: WebAssembly.Table;
-  readonly __wbindgen_malloc: (a: number, b: number) => number;
-  readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
-  readonly __wbindgen_free: (a: number, b: number, c: number) => void;
-  readonly __wbindgen_start: () => void;
+    readonly memory: WebAssembly.Memory;
+    readonly verify_compact_smt: (a: number, b: number) => [number, number];
+    readonly verify_manifest: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly verify_pqc_signature: (a: number, b: number) => [number, number];
+    readonly verify_smt: (a: number, b: number) => [number, number];
+    readonly __wbindgen_externrefs: WebAssembly.Table;
+    readonly __wbindgen_malloc: (a: number, b: number) => number;
+    readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_start: () => void;
 }
 
 export type SyncInitInput = BufferSource | WebAssembly.Module;
@@ -38,7 +44,4 @@ export function initSync(module: { module: SyncInitInput } | SyncInitInput): Ini
  *
  * @returns {Promise<InitOutput>}
  */
-export default function __wbg_init(
-  module_or_path?:
-    { module_or_path: InitInput | Promise<InitInput> } | InitInput | Promise<InitInput>
-): Promise<InitOutput>;
+export default function __wbg_init (module_or_path?: { module_or_path: InitInput | Promise<InitInput> } | InitInput | Promise<InitInput>): Promise<InitOutput>;
