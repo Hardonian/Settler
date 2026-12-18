@@ -384,4 +384,109 @@ describe("exception-model-client (Contract v1.1.0)", () => {
       expect(circuitBreaker.getFailureCount()).toBe(0);
     });
   });
+
+  describe("(d) resolved_archetype feedback, override metrics, and SETTLER_MAX_BATCH_SIZE chunking", () => {
+    it("forwards optional resolved_archetype on /feedback and parses archetype_override_* on /feedback/metrics", async () => {
+      process.env.SETTLER_EXCEPTION_MODEL_URL = "https://model.internal.settler.dev";
+      process.env.SETTLER_MODEL_API_KEY = "settler-key";
+
+      const sentBodies: Array<Record<string, unknown>> = [];
+      globalThis.fetch = jest.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/feedback")) {
+          sentBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+          return new Response(
+            JSON.stringify({
+              status: "recorded",
+              tenant_id: "tenant-arch-1",
+              exception_id: "exc-arch-1",
+              actual_resolution: "manual",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("/feedback/metrics")) {
+          return new Response(
+            JSON.stringify({
+              tenant_id: "tenant-arch-1",
+              total_adjudications: 10,
+              override_count: 3,
+              override_rate: 0.3,
+              archetype_override_count: 2,
+              archetype_override_rate: 0.2,
+              avg_duration_ms: 420,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response("Not Found", { status: 404 });
+      }) as unknown as typeof fetch;
+
+      const ack = await submitExceptionFeedback({
+        tenant_id: "tenant-arch-1",
+        exception_id: "exc-arch-1",
+        predicted_archetype: "AMOUNT_MISMATCH",
+        resolved_archetype: "DATE_DRIFT",
+        actual_resolution: "manual",
+        resolution_code: "TIMING_DIFFERENCE_ACCEPTED",
+        adjudicator_id: "op-1",
+      });
+      expect(ack.status).toBe("recorded");
+      expect(sentBodies[0]?.resolved_archetype).toBe("DATE_DRIFT");
+
+      const client = new ExceptionModelClient({
+        baseUrl: "https://model.internal.settler.dev",
+        apiKey: "settler-key",
+      });
+      const metrics = await client.getFeedbackMetrics("tenant-arch-1");
+      expect(metrics.archetype_override_count).toBe(2);
+      expect(metrics.archetype_override_rate).toBe(0.2);
+
+      delete process.env.SETTLER_MODEL_API_KEY;
+    });
+
+    it("chunks predictBatchWithModel requests using SETTLER_MAX_BATCH_SIZE", async () => {
+      const prevMax = process.env.SETTLER_MAX_BATCH_SIZE;
+      process.env.SETTLER_EXCEPTION_MODEL_URL = "https://model.internal.settler.dev";
+      process.env.SETTLER_MODEL_API_KEY = "settler-key";
+      process.env.SETTLER_MAX_BATCH_SIZE = "2";
+
+      const chunkSizes: number[] = [];
+      globalThis.fetch = jest.fn(
+        async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { records: unknown[] };
+          chunkSizes.push(body.records.length);
+          return new Response(
+            JSON.stringify({
+              tenant_id: "tenant-batch",
+              predictions: body.records.map((_, i) =>
+                buildMockPredictionResponse({ trace_id: `trc_${chunkSizes.length}_${i}` })
+              ),
+              count: body.records.length,
+              latency_ms: 5,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+      ) as unknown as typeof fetch;
+
+      try {
+        const res = await predictBatchWithModel("tenant-batch", [
+          { matchType: "unmatched", amountDiff: 10, hasTargetTransaction: true },
+          { matchType: "unmatched", amountDiff: 20, hasTargetTransaction: true },
+          { matchType: "unmatched", amountDiff: 30, hasTargetTransaction: true },
+        ]);
+        expect(chunkSizes).toEqual([2, 1]);
+        expect(res).toHaveLength(3);
+        expect(res.every((r) => r.isMlPredicted)).toBe(true);
+      } finally {
+        if (prevMax !== undefined) {
+          process.env.SETTLER_MAX_BATCH_SIZE = prevMax;
+        } else {
+          delete process.env.SETTLER_MAX_BATCH_SIZE;
+        }
+        delete process.env.SETTLER_MODEL_API_KEY;
+      }
+    });
+  });
 });
