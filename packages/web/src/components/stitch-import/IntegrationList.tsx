@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import {
   MoreVertical,
   Shield,
@@ -36,9 +37,12 @@ const IntegrationList: React.FC = () => {
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold text-foreground">Active Services</h2>
-          <button className="text-xs font-medium text-primary hover:text-primary/80 transition-colors">
+          <Link
+            href="/app/connections"
+            className="text-xs font-medium text-primary hover:text-primary/80 transition-colors"
+          >
             View All
-          </button>
+          </Link>
         </div>
 
         {/* GitHub */}
@@ -137,9 +141,12 @@ const IntegrationList: React.FC = () => {
                     </span>
                   </div>
                 ))}
-                <button className="block w-full pt-2 text-center text-xs font-medium text-primary transition-colors hover:underline">
+                <Link
+                  href="/console/audits"
+                  className="block w-full pt-2 text-center text-xs font-medium text-primary transition-colors hover:underline"
+                >
                   View Full Audit Log
-                </button>
+                </Link>
               </div>
             </details>
           </div>
@@ -201,10 +208,13 @@ const IntegrationList: React.FC = () => {
                 <Send size={16} aria-hidden="true" />
                 Test Message
               </button>
-              <button className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-card text-xs font-medium text-muted-foreground shadow-sm transition-colors hover:bg-muted/20">
+              <Link
+                href="/app/connections"
+                className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-card text-xs font-medium text-muted-foreground shadow-sm transition-colors hover:bg-muted/20"
+              >
                 <SlidersHorizontal size={16} aria-hidden="true" />
                 Config
-              </button>
+              </Link>
             </div>
           </div>
         </div>
@@ -277,7 +287,10 @@ const IntegrationList: React.FC = () => {
       <section className="space-y-4">
         <h2 className="text-lg font-semibold text-foreground">Available to Connect</h2>
         <div className="grid grid-cols-2 gap-4">
-          <button className="group flex flex-col items-center justify-center rounded-xl border border-border bg-card p-6 text-center shadow-sm transition-all duration-200 hover:border-border hover:shadow-md">
+          <Link
+            href="/app/connections"
+            className="group flex flex-col items-center justify-center rounded-xl border border-border bg-card p-6 text-center shadow-sm transition-all duration-200 hover:border-border hover:shadow-md"
+          >
             <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-blue-600 transition-transform group-hover:scale-110">
               <svg
                 fill="currentColor"
@@ -291,14 +304,17 @@ const IntegrationList: React.FC = () => {
             </div>
             <span className="text-sm font-semibold text-foreground">Jira</span>
             <span className="mt-1 text-xs text-muted-foreground">Issue Tracking</span>
-          </button>
-          <button className="group flex flex-col items-center justify-center rounded-xl border border-border bg-card p-6 text-center shadow-sm transition-all duration-200 hover:border-border hover:shadow-md">
+          </Link>
+          <Link
+            href="/app/connections"
+            className="group flex flex-col items-center justify-center rounded-xl border border-border bg-card p-6 text-center shadow-sm transition-all duration-200 hover:border-border hover:shadow-md"
+          >
             <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-orange-50 text-orange-600 transition-transform group-hover:scale-110">
               <Cloud size={24} aria-hidden="true" />
             </div>
             <span className="text-sm font-semibold text-foreground">AWS</span>
             <span className="mt-1 text-xs text-muted-foreground">CloudWatch</span>
-          </button>
+          </Link>
         </div>
       </section>
     </main>

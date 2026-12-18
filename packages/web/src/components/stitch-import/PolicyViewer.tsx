@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { Plus, Scale, ShieldAlert, ShieldCheck, ChevronRight, History, Info } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -102,19 +103,20 @@ export default function PolicyViewer({ initialPolicies }: { initialPolicies: Pol
                           "text-[10px] font-bold uppercase",
                           policy.status === "active"
                             ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
-                            : "bg-muted/100/10 text-muted-foreground border-slate-500/20"
+                            : "bg-muted/20 text-muted-foreground border-border"
                         )}
                       >
                         {policy.status.toUpperCase()}
                       </Badge>
                     </div>
-                    <button
+                    <Link
+                      href="/console/policies"
                       title="View Policy Details"
                       aria-label="View Policy Details"
                       className="rounded-lg p-2 text-muted-foreground hover:bg-primary/5 hover:text-primary transition-all"
                     >
                       <ChevronRight className="h-5 w-5" />
-                    </button>
+                    </Link>
                   </div>
                 </div>
               </CardContent>
@@ -128,10 +130,13 @@ export default function PolicyViewer({ initialPolicies }: { initialPolicies: Pol
               Your workspace posture is currently undefined. Connect a reconciliation policy to see
               live enforcement.
             </p>
-            <button className="mt-6 rounded-lg bg-primary px-6 py-2 text-sm font-bold text-white shadow-lg shadow-primary/20 hover:bg-primary/90 transition-all flex items-center gap-2 mx-auto">
+            <Link
+              href="/console/policies"
+              className="mt-6 rounded-lg bg-primary px-6 py-2 text-sm font-bold text-white shadow-lg shadow-primary/20 hover:bg-primary/90 transition-all inline-flex items-center gap-2 mx-auto"
+            >
               <Plus className="h-4 w-4" />
               Define New Posture
-            </button>
+            </Link>
           </div>
         )}
       </div>
@@ -147,9 +152,12 @@ export default function PolicyViewer({ initialPolicies }: { initialPolicies: Pol
               All contract version rotations and policy overrides are recorded in the immutable
               trust log for post-mortem evidence.
             </p>
-            <button className="text-[10px] font-bold text-primary hover:underline">
+            <Link
+              href="/console/audits"
+              className="inline-block text-[10px] font-bold text-primary hover:underline"
+            >
               View Full Audit History →
-            </button>
+            </Link>
           </div>
         </CardContent>
       </Card>
