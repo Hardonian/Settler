@@ -25,6 +25,11 @@ type ApiKeyUpdate = {
 };
 
 const API_KEY_HMAC_PREFIX = "hmac-sha384:";
+const API_KEY_BCRYPT_ROUNDS = 12;
+
+function isLegacyHmacHash(hash: string): boolean {
+  return hash.startsWith(API_KEY_HMAC_PREFIX);
+}
 
 function resolveApiKeyPepper(): string {
   const pepper =
@@ -113,6 +118,16 @@ export async function validateApiKey(apiKey: string): Promise<ApiKeyAuthContext 
   if (!isValid) {
     // Return null instead of throwing - graceful degradation
     return null;
+  }
+
+  // Legacy hash migration: upgrade fast HMAC hashes to bcrypt after successful auth.
+  if (isLegacyHmacHash(key.key_hash)) {
+    try {
+      const upgradedHash = await bcrypt.hash(apiKey, API_KEY_BCRYPT_ROUNDS);
+      await supabase.from("api_keys").update({ key_hash: upgradedHash }).eq("id", key.id);
+    } catch {
+      // Graceful degradation: do not fail valid authentication if background upgrade fails.
+    }
   }
 
   // Check if key is revoked or expired
