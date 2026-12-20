@@ -50,10 +50,17 @@ jobs:
             ${{ runner.os }}-cargo-
 
       - name: Install cargo-deny
-        run: cargo install cargo-deny --locked --version 0.20.2
+        run: |
+          if [ "$(cargo deny --version 2>/dev/null || true)" != "cargo-deny 0.20.2" ]; then
+            cargo install cargo-deny --locked --version 0.20.2 --force
+          fi
 
       - name: Install cargo-audit
-        run: cargo install cargo-audit --locked --version 0.22.2
+        run: |
+          case "$(cargo audit --version 2>/dev/null || true)" in
+            *" 0.22.2") ;;
+            *) cargo install cargo-audit --locked --version 0.22.2 --force ;;
+          esac
 
       - name: Rust fmt
         run: cargo fmt --all -- --check
