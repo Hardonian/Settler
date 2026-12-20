@@ -516,8 +516,8 @@ importers:
         specifier: ^10.2.0
         version: 10.2.0(eslint@9.39.4(jiti@2.7.0))
       ioredis-mock:
-        specifier: ^8.13.1
-        version: 8.13.1(@types/ioredis-mock@8.2.8(ioredis@6.1.1))(ioredis@6.1.1)
+        specifier: ^9.0.0
+        version: 9.0.0(@types/ioredis-mock@8.2.8(ioredis@6.1.1))(ioredis@6.1.1)
       jest:
         specifier: ^30.5.2
         version: 30.5.2(@types/node@26.6.12)
@@ -2464,9 +2464,6 @@ packages:
 
   '@ioredis/as-callback@3.0.0':
     resolution: {integrity: sha512-Kqv1rZ3WbgOrS+hgzJ5xG5WQuhvzzSTRYvNeyPMLOAM78MHSnuKI20JeJGbpuAt//LCuP0vsexZcorqW7kWhJg==}
-
-  '@ioredis/commands@1.10.0':
-    resolution: {integrity: sha512-UmeW7z4LfctwoQ5wkhVzgq8tXkreED2xZGpX+Bg+zA+WJFZCT6c062AfCK/Dfk81xZnnwdhJCUMkitihRaoC2Q==}
 
   '@ioredis/commands@2.4.0':
     resolution: {integrity: sha512-fyu7ZM5RvtsYZ3pz4DFlPqSGB3aoVD9ir0vL6/TLtRo8EMuC7f0Z+qGBskDkUL/gJs5fzelxityZAfNNUCrVrQ==}
@@ -7144,12 +7141,12 @@ packages:
     resolution: {integrity: sha512-5Hh7Y1wQbvY5ooGgPbDaL5iYLAPzMTUrjMulskHLH6wnv/A+1q5rgEaiuqEjB+oxGXIVZs1FF+R/KPN3ZSQYYg==}
     engines: {node: '>=12'}
 
-  ioredis-mock@8.13.1:
-    resolution: {integrity: sha512-Wsi50AU+cMiI32nAgfwpUaJVBtb4iQdVsOHl9M6R3tePCO/8vGsToCVIG82XWAxN4Se55TZoOzVseu+QngFLyw==}
-    engines: {node: '>=12.22'}
+  ioredis-mock@9.0.0:
+    resolution: {integrity: sha512-EAc931gb4vwhj5wCpduCHLkswPRfFIWsEUEgeTyAdQ3ER7rfcR3Tq3KlrSzz4iafDPTgv3KU9F/jJyqjzza0fg==}
+    engines: {node: '>=20'}
     peerDependencies:
       '@types/ioredis-mock': ^8
-      ioredis: ^5
+      ioredis: ^5 || ^6
 
   ioredis@6.1.1:
     resolution: {integrity: sha512-aLLXoW/hhTysX3B2DFhVRZSaJ2J58xWDh7Z96Eyvph8sYQI7TBTzQ2emR7dqdHO+2+JpfVJut5zaXHYFJQRhVQ==}
@@ -10590,8 +10587,6 @@ snapshots:
       '@swc/helpers': 0.5.24
 
   '@ioredis/as-callback@3.0.0': {}
-
-  '@ioredis/commands@1.10.0': {}
 
   '@ioredis/commands@2.4.0': {}
 
@@ -15656,15 +15651,15 @@ snapshots:
 
   internmap@2.0.3: {}
 
-  ioredis-mock@8.13.1(@types/ioredis-mock@8.2.8(ioredis@6.1.1))(ioredis@6.1.1):
+  ioredis-mock@9.0.0(@types/ioredis-mock@8.2.8(ioredis@6.1.1))(ioredis@6.1.1):
     dependencies:
       '@ioredis/as-callback': 3.0.0
-      '@ioredis/commands': 1.10.0
+      '@ioredis/commands': 2.4.0
       '@types/ioredis-mock': 8.2.8(ioredis@6.1.1)
       fengari: 0.1.5
       fengari-interop: 0.1.4(fengari@0.1.5)
       ioredis: 6.1.1
-      semver: 7.8.1
+      semver: 7.8.6
 
   ioredis@6.1.1:
     dependencies:
