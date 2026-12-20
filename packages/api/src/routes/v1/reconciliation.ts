@@ -4,6 +4,7 @@
  */
 
 import { Router, Response } from "express";
+import rateLimit from "express-rate-limit";
 import { AuthRequest } from "../../middleware/auth";
 import { enforceFreezeState } from "../../middleware/governance";
 import { requirePermission } from "../../middleware/authorization";
@@ -41,6 +42,13 @@ import {
 } from "@settler/proofs";
 
 const router: Router = Router();
+
+const crossRailRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 30, // max 30 requests per window per IP
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 function paramString(value: string | string[] | undefined): string {
   if (Array.isArray(value)) {
@@ -895,6 +903,7 @@ const crossRailAnalysisBodySchema = z.object({
  */
 router.post(
   "/cross-rail",
+  crossRailRateLimiter,
   requirePermission(Permission.REPORTS_READ),
   async (req: AuthRequest, res: Response) => {
     try {
