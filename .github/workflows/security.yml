@@ -3,22 +3,16 @@ name: Security Invariants & Audit
 on:
   push:
     branches: [main, develop]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - ".vscode/**"
   pull_request:
     branches: [main, develop]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - ".vscode/**"
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: "0 6 * * 1" # weekly Mon 06:00 UTC
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -214,3 +208,30 @@ jobs:
 
       - name: Analyze
         uses: github/codeql-action/analyze@v4
+
+  security-merge-gate:
+    name: Security Merge Gate
+    if: ${{ always() }}
+    needs: [security-invariants, dependency-audit, secret-scanning, codeql]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require successful baseline security checks
+        shell: bash
+        env:
+          INVARIANTS_RESULT: ${{ needs.security-invariants.result }}
+          DEPENDENCY_AUDIT_RESULT: ${{ needs.dependency-audit.result }}
+          SECRET_SCAN_RESULT: ${{ needs.secret-scanning.result }}
+          CODEQL_RESULT: ${{ needs.codeql.result }}
+        run: |
+          set -Eeuo pipefail
+          failed=0
+          for check in INVARIANTS_RESULT DEPENDENCY_AUDIT_RESULT SECRET_SCAN_RESULT CODEQL_RESULT; do
+            result=${!check:-missing}
+            if [[ "$result" != success ]]; then
+              printf '::error::Required security check %s did not succeed (%s).\n' "$check" "$result"
+              failed=1
+            fi
+          done
+          exit "$failed"
