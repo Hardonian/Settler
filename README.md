@@ -135,9 +135,11 @@ Settler pairs the cognitive reasoning of **Gemini 3** at the perimeter with the 
 | Tier | Base Fee | Included Volume | Reconciliation Overage | Exception Supervision | Key Capabilities |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Starter** | **$0/mo** | 10,000 / month | $0.01 / transaction | $0.10 / excess exception | 2 Connectors, 7-day retention, Community support |
-| **Pro** | **$99/mo** | 100,000 / month | $0.01 / transaction | $0.10 / excess exception | Unlimited Connectors, 30-day retention, 24h SLA |
-| **Scale** | **$399/mo** | 1,000,000 / month | $0.01 / transaction | $0.10 / excess exception | High-throughput pipelines, 90-day logs, 4h SLA |
-| **Enterprise** | **Custom** | Multi-million bands | Volume discounts ($0.008) | Custom thresholds ($0.08) | Dedicated VPC / On-prem, TigerBeetle, SOX 404, 24/7 SLA |
+| **Pro** | **$99/mo** | 100,000 / month | $0.01 / transaction | $0.10 / excess exception | Unlimited Connectors, 30-day retention |
+| **Scale** | **$399/mo** | 1,000,000 / month | $0.01 / transaction | $0.10 / excess exception | High-throughput pipelines, 90-day logs |
+| **Enterprise** | **Custom** | Multi-million bands | Volume discounts ($0.008) | Custom thresholds ($0.08) | Dedicated VPC / On-prem, TigerBeetle, SOX 404 |
+
+Support is best effort during pre-release; no standard response time or uptime SLA is offered.
 
 *Canonical configuration: [`packages/types/src/commercial-spine.ts`](packages/types/src/commercial-spine.ts)*
 

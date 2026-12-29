@@ -1,50 +1,10 @@
 # Security Policy
 
-## Supported Versions
+## Supported Versions and Disclosure
 
-We provide security updates for the following versions:
+This package follows the [repository security policy](../../SECURITY.md). Security fixes are best effort; no LTS or supported-version window is promised.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 1.x.x   | :white_check_mark: |
-| < 1.0   | :x:                |
-
-## Reporting a Vulnerability
-
-**Please do not report security vulnerabilities through public GitHub issues.**
-
-Instead, please report them via one of the following methods:
-
-1. **Email**: security@settler.io
-2. **PGP Key**: [Link to PGP key for encrypted reports]
-
-### What to Include
-
-When reporting a vulnerability, please include:
-
-- Type of vulnerability (e.g., XSS, SQL injection)
-- Full paths of affected files
-- Step-by-step instructions to reproduce
-- Proof-of-concept code (if applicable)
-- Impact assessment
-- Suggested fix (if any)
-
-### Response Timeline
-
-- **Initial Response**: Within 24 hours
-- **Status Update**: Within 72 hours
-- **Fix Timeline**: Depends on severity (see below)
-
-### Severity Levels
-
-- **Critical**: Remote code execution, authentication bypass, data breach
-  - Fix timeline: 24-48 hours
-- **High**: Privilege escalation, sensitive data exposure
-  - Fix timeline: 1 week
-- **Medium**: Information disclosure, CSRF, XSS
-  - Fix timeline: 2-4 weeks
-- **Low**: Best practice violations, minor information leaks
-  - Fix timeline: Next release
+Use the [repository security policy](../../SECURITY.md) to report API security issues privately. Do not open a public issue.
 
 ## Security Features
 
@@ -128,7 +88,7 @@ When reporting a vulnerability, please include:
 3. **Rotate API keys**: Every 90 days
 4. **Use scoped API keys**: Grant minimum required permissions
 5. **Monitor usage**: Review audit logs regularly
-6. **Report suspicious activity**: Contact security@settler.io
+6. **Report suspicious activity**: Follow the [repository security policy](../../SECURITY.md) for private reporting.
 
 ## Security Compliance
 
@@ -137,43 +97,9 @@ When reporting a vulnerability, please include:
 - **PCI-DSS**: Not applicable (we don't store card data)
 - **HIPAA**: Available for enterprise (BAA required)
 
-## Security Updates
+## Security Updates and Disclosure
 
-Security updates are released as:
-
-- **Critical**: Immediate patch release
-- **High**: Next patch release (within 1 week)
-- **Medium/Low**: Next minor release
-
-Subscribe to security advisories: security-advisories@settler.io
-
-## Bug Bounty
-
-We operate a responsible disclosure program. Bounties are awarded based on:
-
-- Severity of vulnerability
-- Quality of report
-- Impact assessment
-
-**Scope**: settler.io and api.settler.io
-**Out of Scope**: Third-party services, social engineering
-
-## Security Contact
-
-- **Email**: security@settler.io
-- **PGP**: [Link to PGP key]
-- **Response Time**: 24 hours
-
-## Disclosure Policy
-
-We follow responsible disclosure:
-
-1. Reporter notifies security@settler.io
-2. We acknowledge within 24 hours
-3. We investigate and develop fix
-4. We notify reporter of fix timeline
-5. We release fix and credit reporter (if desired)
-6. Public disclosure after fix is deployed
+Follow the [repository security policy](../../SECURITY.md) for scope, private reporting, and best-effort response. There is no package-specific bounty, reporting channel, or patch deadline. Follow [GitHub Security Advisories](https://github.com/Hardonian/Settler/security/advisories) for published advisories.
 
 ## Security Changelog
 

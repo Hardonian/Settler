@@ -6,10 +6,7 @@ If you discover a security vulnerability in Settler, please report it responsibl
 
 **Do NOT open a public GitHub issue for security vulnerabilities.**
 
-### Reporting Channels
-
-- **Email:** [security@hardonia.store](mailto:security@hardonia.store)
-- **GitHub:** [Private vulnerability reporting](https://github.com/Hardonian/Settler/security/advisories/new) (preferred)
+Submit privately through [GitHub Private Vulnerability Reporting](https://github.com/Hardonian/Settler/security/advisories/new).
 
 ### What to Include
 
@@ -19,16 +16,9 @@ If you discover a security vulnerability in Settler, please report it responsibl
 - Suggested fix or mitigation (if any)
 - Your contact information for follow-up
 
-## Response Timeline
+## Response Expectations
 
-| Stage | Target |
-| --- | --- |
-| **Acknowledgment** | Within 48 hours of receipt |
-| **Initial triage and severity assessment** | Within 72 hours |
-| **Remediation timeline communicated** | Within 7 business days |
-| **Critical fix (P0 — tenant breach or data loss)** | Within 24 hours |
-| **High fix (P1 — service outage or privilege escalation)** | Within 7 days |
-| **Medium/Low fix** | Within 30 days |
+Reports are reviewed on a best-effort basis. There is no guaranteed acknowledgment, triage, remediation, or disclosure timeline.
 
 ## Scope
 
@@ -75,7 +65,7 @@ Settler supports responsible security research. We will not pursue legal action 
 
 - Act in good faith to avoid privacy violations, data destruction, and service disruption
 - Only interact with accounts they own or have explicit permission to test
-- Report vulnerabilities through the channels listed above
+- Report vulnerabilities through GitHub Private Vulnerability Reporting
 - Allow reasonable time for remediation before public disclosure
 
 ## CVE Policy
@@ -87,9 +77,9 @@ For confirmed vulnerabilities that affect released versions:
 3. Affected versions will be documented in the advisory.
 4. Users will be notified through GitHub release notes and the changelog.
 
-## Bug Bounty
+## Bug Bounty Status
 
-Settler does not currently operate a paid bug bounty program. Security researchers who report valid vulnerabilities will receive public credit in the security advisory (unless they prefer to remain anonymous).
+This project is pre-release software with no active funded bug bounty program, no audited production deployments, and no live customer funds at risk. Responsible private disclosures are welcomed on a voluntary basis and may be credited in Security Acknowledgements upon mutual agreement.
 
 ## Verification Commands
 

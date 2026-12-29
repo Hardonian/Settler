@@ -35,7 +35,7 @@ Settler uses a **predictable tiered subscription model with metered overage and 
 - **Exception Supervision Overage:** $0.10 per exception exceeding 1.0% threshold
 - **Retention:** 30-day audit logs
 - **Connectors:** Unlimited platform adapters
-- **Support:** Email support with 24-hour SLA
+- **Support:** Best-effort community support
 
 ### Scale Tier
 
@@ -46,7 +46,7 @@ Settler uses a **predictable tiered subscription model with metered overage and 
 - **Exception Supervision Overage:** $0.10 per exception exceeding 1.0% threshold
 - **Retention:** 90-day audit logs
 - **Connectors:** Unlimited platform adapters
-- **Support:** Priority support with dedicated Slack channel & 4-hour SLA
+- **Support:** Best-effort community support
 
 ### Enterprise Tier
 
@@ -55,7 +55,7 @@ Settler uses a **predictable tiered subscription model with metered overage and 
 - **Reconciliation Overage:** Volume-tiered (down to $0.008 per transaction)
 - **Exception Supervision:** Custom thresholds (down to $0.08 per exception)
 - **Deployment:** Dedicated VPC, Single-Tenant AWS/GCP, or Air-Gapped On-Premise
-- **Features:** Full TigerBeetle financial ledger, custom ERP adapters (SAP S/4HANA, NetSuite RFC 6962), SOX 404 maker-checker queues, cryptographic proofpack export, 24/7 dedicated enterprise SLA
+- **Features:** Full TigerBeetle financial ledger, custom ERP adapters (SAP S/4HANA, NetSuite RFC 6962), SOX 404 maker-checker queues, cryptographic proofpack export
 
 ---
 
@@ -143,14 +143,14 @@ Where:
 - Unlimited platform connectors (Stripe, Shopify, PayPal, QuickBooks, Xero, etc.)
 - 30-day audit log retention
 - Advanced anomaly alerts & reconciliation reporting
-- Email support with 24-hour SLA
+- Best-effort community support
 
 **Scale Tier:**
 
 - High-throughput processing pipelines
 - 90-day audit log retention
 - Automated exception adjudication workflows
-- Priority support with dedicated Slack channel & 4-hour SLA
+- Best-effort community support
 
 **Enterprise Tier:**
 
@@ -158,7 +158,7 @@ Where:
 - Custom ERP integrations (SAP S/4HANA, NetSuite journal sync)
 - SOX 404 maker-checker approval matrices
 - Single-tenant VPC or on-premise air-gapped deployment
-- 99.99% uptime SLA with 24/7 dedicated engineering support
+- Any dedicated support or availability terms require a separate signed agreement. No standard SLA is offered.
 
 ---
 

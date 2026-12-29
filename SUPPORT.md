@@ -97,10 +97,9 @@ PORT=3001 pnpm --filter @settler/web dev
 
 ## Response Expectations
 
-- **Bug reports:** Acknowledged within 72 hours. Critical bugs (data loss, security) are prioritized.
-- **Feature requests:** Reviewed and labeled within 1 week. Implementation timeline depends on scope and priority.
+- **Bug reports and feature requests:** Best-effort triage; no guaranteed response or implementation date.
 - **Questions:** Best-effort response. Community help in Discussions is encouraged.
-- **Security reports:** Acknowledged within 48 hours per [SECURITY.md](SECURITY.md).
+- **Security reports:** Follow [SECURITY.md](SECURITY.md) for private reporting. Do not open a public issue.
 
 ## Getting Faster Help
 
