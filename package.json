@@ -396,6 +396,7 @@
     "@prisma/client": "7.10.1",
     "rimraf": "^5.0.0",
     "raw-body": "^2.5.2",
+    "resend>@react-email/render": "-",
     "hono": "^4.12.34",
     "form-data": "^4.0.6",
     "multer": "^2.2.0",

@@ -79,6 +79,9 @@ overrides:
   raw-body: ^2.5.2
   react: 19.3.1
   react-dom: 19.3.1
+  # Settler sends pre-rendered HTML/text, not JSX. Resend's optional React renderer
+  # otherwise pulls the vulnerable html-to-text -> htmlparser2 -> domutils chain.
+  "resend>@react-email/render": "-"
   rimraf: ^5.0.0
   rollup: ^4.59.0
   "semver@>=6.0.0 <6.3.2": ^6.3.2
