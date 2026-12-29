@@ -193,14 +193,14 @@ console.log(result.summary); // { matched: 100, unmatched: 5 }
 - Comprehensive audit logs
 - BYOK encryption
 - Dedicated tenants
-- SLA guarantees
+- Support and availability commitments only by separate signed agreement
 
 ### ROI Framing
 
-- **Security:** SOC 2, GDPR, HIPAA compliant
+- **Security:** Describe available controls; do not claim compliance or certification without evidence.
 - **Governance:** Complete audit trail
 - **Scalability:** Petabyte-scale operations
-- **Reliability:** 99.99% uptime SLA
+- **Reliability:** No standard uptime SLA during pre-release
 
 ### Example Workflows
 

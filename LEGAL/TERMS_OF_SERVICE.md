@@ -59,8 +59,7 @@ Enterprise features require a custom contract with Settler.
 - SSO and RBAC
 - Custom integrations
 - White-label options
-- Dedicated support
-- SLA guarantees
+- Support and availability commitments, if any, are defined only in a separate signed Enterprise Agreement.
 
 **Enterprise License Terms:**
 
@@ -176,11 +175,9 @@ Settler implements industry-standard security measures but cannot guarantee abso
 
 ## 9. Service Availability
 
-### 9.1 SLA
+### 9.1 Availability Commitments
 
-- **Starter:** 99.5% uptime
-- **Pro:** 99.9% uptime
-- **Enterprise:** 99.99% uptime (per contract)
+Pre-release access is provided without a standard uptime commitment. Any specific availability terms must be set out in a separate signed agreement.
 
 ### 9.2 Service Modifications
 
@@ -190,9 +187,8 @@ Settler may modify, suspend, or discontinue Services with reasonable notice, exc
 
 ### 10.1 Support Levels
 
-- **OSS:** Community support (GitHub, Discord)
-- **Commercial:** Email support (48-hour response)
-- **Enterprise:** Dedicated support (24/7, per contract)
+- **OSS and pre-release:** Best-effort community support.
+- **Enterprise:** Support terms, if any, are defined only in a separate signed Enterprise Agreement.
 
 ### 10.2 Support Scope
 

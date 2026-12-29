@@ -42,7 +42,7 @@ React.Settler offers a clear separation between open-source (free) and commercia
 - ✅ **Audit Logging** - Compliance-ready audit trails
 - ✅ **Advanced Security** - Enhanced security features
 - ✅ **Export Features** - CSV, JSON, XLSX export
-- ✅ **Priority Support** - Email support with 48-hour response
+- **Support** - Best effort; no guaranteed response time.
 
 **Use Cases:**
 
@@ -61,8 +61,7 @@ React.Settler offers a clear separation between open-source (free) and commercia
 - ✅ **RBAC** - Role-based access control
 - ✅ **Custom Integrations** - Build custom platform adapters
 - ✅ **Dedicated Instance** - Isolated infrastructure
-- ✅ **SLA** - 99.9% uptime guarantee
-- ✅ **Dedicated Support** - 24/7 support, dedicated account manager
+- **Support and availability** - Any commitments require a separate signed agreement.
 - ✅ **White Label** - Remove Settler branding
 - ✅ **Custom Themes** - Fully customizable UI
 

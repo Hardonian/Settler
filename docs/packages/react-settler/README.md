@@ -119,9 +119,8 @@ See [LICENSE](./LICENSE) for OSS license and [Commercial License](../../LEGAL/CO
 
 ## Support
 
-- **OSS:** Community support (GitHub, Discord)
-- **Commercial:** Email support (48-hour response)
-- **Enterprise:** Dedicated support (24/7)
+- **OSS and pre-release:** Best-effort community support.
+- **Enterprise:** Specific support terms, if any, require a separate signed agreement.
 
 ## Links
 
